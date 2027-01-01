@@ -342,6 +342,69 @@ try {
     check('voice: launches once marked installed', (await evaluate('__cmdbar.voice.route()')) === 'shortcut', await evaluate('__cmdbar.voice.route()'));
   });
 
+  // 5.5) الصوت الدقيق: تسجيل → Gemini → نص → تنفيذ
+  await withScript(`
+    window.__rec={started:false,stopped:false}; window.__req=null;
+    navigator.mediaDevices = navigator.mediaDevices || {};
+    navigator.mediaDevices.getUserMedia = function(){ return Promise.resolve({ getTracks:function(){ return [{stop:function(){}}]; } }); };
+    class FakeMR {
+      constructor(s,o){ this.state='inactive'; this.mimeType=(o&&o.mimeType)||'audio/mp4'; }
+      static isTypeSupported(){ return true; }
+      start(){ this.state='recording'; window.__rec.started=true; var self=this;
+        setTimeout(function(){ if(self.ondataavailable) self.ondataavailable({ data: new Blob(['fakeaudio'],{type:'audio/mp4'}) }); }, 60); }
+      stop(){ this.state='inactive'; window.__rec.stopped=true; if(this.onstop) this.onstop(); }
+    }
+    window.MediaRecorder = FakeMR;
+    window.SpeechRecognition = function(){ throw new Error('SR should not be used'); };
+    window.webkitSpeechRecognition = window.SpeechRecognition;
+    window.fetch = function(url, init){ window.__req = { url: String(url), body: init && init.body };
+      return Promise.resolve({ ok:true, status:200, json:function(){ return Promise.resolve({ candidates:[{ content:{ parts:[{ text:'نظف الذاكرة' }] } }] }); } }); };
+  `, async () => {
+    await evaluate("__cmdbar.state.aiKey='test-key-123'; __cmdbar.state.accurateVoice=true");
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(300);
+    check('accurate: starts recording', (await evaluate('__cmdbar.voice.recording()')) === true);
+    check('accurate: recording state visible', (await evaluate("document.getElementById('micBtn').classList.contains('rec')")) === true);
+    check('accurate: label says recording', (await evaluate("document.getElementById('micLabel').textContent")) === 'بسجل…', await evaluate("document.getElementById('micLabel').textContent"));
+    await evaluate("document.getElementById('micBtn').click()");   // وقف
+    await sleep(900);
+    const req = JSON.parse(await evaluate("JSON.stringify(window.__req)"));
+    check('accurate: posted to Gemini generateContent', req && req.url.indexOf(':generateContent') > 0, req ? req.url.slice(0, 90) : 'no request');
+    check('accurate: key sent in the URL', req && req.url.indexOf('key=test-key-123') > 0);
+    check('accurate: audio sent as inline_data', req && req.body.indexOf('"inline_data"') > 0 && req.body.indexOf('"data":"') > 0);
+    check('accurate: asks for verbatim Egyptian', req && req.body.indexOf('المصرية') > 0);
+    check('accurate: transcript lands in the box', (await evaluate("document.getElementById('cmd').value")) === 'نظف الذاكرة', await evaluate("document.getElementById('cmd').value"));
+    check('accurate: command runs by itself', (await evaluate("document.getElementById('resultTitle').textContent")) === 'مش قادر أعمل ده', await evaluate("document.getElementById('resultTitle').textContent"));
+    check('accurate: recording state cleared', (await evaluate('__cmdbar.voice.recording()')) === false);
+  });
+
+  // 5.6) من غير مفتاح: يرجع للتعرف العادي
+  await withScript(SR_STUB, async () => {
+    await evaluate("__cmdbar.state.aiKey=''");
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(200);
+    check('accurate: no key falls back to in-page', (await evaluate('__cmdbar.voice.route()')) === 'in-page', await evaluate('__cmdbar.voice.route()'));
+  });
+
+  // 5.7) خطأ من Gemini في التفريغ
+  await withScript(`
+    navigator.mediaDevices = navigator.mediaDevices || {};
+    navigator.mediaDevices.getUserMedia = function(){ return Promise.resolve({ getTracks:function(){ return [{stop:function(){}}]; } }); };
+    class FakeMR { constructor(){ this.state='inactive'; this.mimeType='audio/mp4'; } static isTypeSupported(){return true;}
+      start(){ this.state='recording'; var self=this; setTimeout(function(){ if(self.ondataavailable) self.ondataavailable({data:new Blob(['x'],{type:'audio/mp4'})}); },40); }
+      stop(){ if(this.onstop) this.onstop(); } }
+    window.MediaRecorder = FakeMR;
+    window.fetch = function(){ return Promise.resolve({ ok:false, status:429, json:function(){ return Promise.resolve({ error:{ message:'Quota exceeded' } }); } }); };
+  `, async () => {
+    await evaluate("__cmdbar.state.aiKey='k'; __cmdbar.state.accurateVoice=true");
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(200);
+    await evaluate("__cmdbar.voice.stop()");
+    await sleep(800);
+    check('accurate: quota error is explained', (await evaluate("document.getElementById('resultBody').textContent")).includes('حد الاستخدام'), await evaluate("document.getElementById('resultTitle').textContent"));
+    await evaluate("__cmdbar.state.aiKey=''");
+  });
+
   // 6) أمر صوتي جاي من الشورتكت بينفّذ لوحده
   await send('Page.navigate', { url: `${BASE}/index.html?cmd=${encodeURIComponent('صوّر الشاشة')}` });
   await waitLoad(); await sleep(1200);
