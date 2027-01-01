@@ -129,10 +129,52 @@
     if (r.url) { try { window.location.href = r.url; } catch (e) {} }
   }
 
+  var PRESETS = {
+    gemini: {
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      model: 'gemini-helium'
+    },
+    openai: {
+      endpoint: 'https://api.openai.com/v1/chat/completions',
+      model: 'gpt-4o-mini'
+    }
+  };
+
+  function applyPreset(which) {
+    var p = PRESETS[which];
+    if (!p) return;
+    state.aiEndpoint = p.endpoint;
+    state.aiModel = p.model;
+    save();
+    $('aiEndpoint').value = p.endpoint;
+    $('aiModel').value = p.model;
+    var k = $('aiKey');
+    if (k && !k.value) { try { k.focus(); } catch (e) {} }
+    $('presetGemini').classList.toggle('on', which === 'gemini');
+    $('presetOpenai').classList.toggle('on', which === 'openai');
+  }
+
+  function aiErrorText(status, j) {
+    var raw = (j && j.error && (j.error.message || j.error.status)) || '';
+    if (status === 400) {
+      return 'المفتاح أو الموديل مش مقبول (400).' + (raw ? '\n' + raw : '') + '\nاتأكد إن المفتاح من Google AI Studio، وإن الموديل من الموديلات المجانية زي gemini-helium.';
+    }
+    if (status === 401 || status === 403) {
+      return 'المفتاح مرفوض أو مش مفعّل (HTTP ' + status + ').' + (raw ? '\n' + raw : '') + '\nجرّب مفتاح جديد من Google AI Studio، أو اتأكد إن الـ API مفعّل على المشروع.';
+    }
+    if (status === 429) {
+      return 'وصلت لحد الاستخدام المجاني (429).' + (raw ? '\n' + raw : '') + '\nاستنى شوية وجرّب تاني.';
+    }
+    if (status === 404) {
+      return 'الموديل مش موجود على الحساب (404).' + (raw ? '\n' + raw : '') + '\nدوس «Gemini (مجاني)» في الإعدادات وخلّي الموديل gemini-helium.';
+    }
+    return 'الـ API رفض الطلب (HTTP ' + status + ').' + (raw ? '\n' + raw : '');
+  }
+
   function handleAi(r) {
     if (!state.aiKey) {
       showResult({ kind: 'warn', label: 'محتاج مفتاح API',
-        detail: 'السؤال للذكاء الاصطناعي محتاج مفتاح تحطه بنفسك في الإعدادات، وبيتخزن على الجهاز بس. من غير مفتاح، اقدر أفتح لك تطبيق أو أشغل Shortcut، بس مش هقدر أسأل موديل.' });
+        detail: 'السؤال للذكاء الاصطناعي محتاج مفتاح تحطه بنفسك في الإعدادات، وبيتخزن على الجهاز بس.\nأسرع طريق: الإعدادات ← «Gemini (مجاني)» ← والصق المفتاح من Google AI Studio.\nمن غير مفتاح، اقدر أفتح لك تطبيق أو أشغل Shortcut، بس مش هقدر أسأل موديل.' });
       return;
     }
     showResult({ kind: 'ok', label: 'بيسأل…', detail: 'لحظة واحدة…' });
@@ -145,8 +187,7 @@
                              function () { return { ok: res.ok, status: res.status, j: null }; });
     }).then(function (o) {
       if (!o.ok) {
-        var msg = (o.j && o.j.error && o.j.error.message) || ('HTTP ' + o.status);
-        showResult({ kind: 'warn', label: 'الـ API رفض الطلب', detail: msg + '\nراجع المفتاح أو الموديل في الإعدادات.' });
+        showResult({ kind: 'warn', label: 'الـ API رفض الطلب', detail: aiErrorText(o.status, o.j) });
         return;
       }
       var text = o.j && o.j.choices && o.j.choices[0] && o.j.choices[0].message && o.j.choices[0].message.content;
@@ -484,6 +525,8 @@
     $('aiEndpoint').value = state.aiEndpoint;
     $('aiModel').value = state.aiModel;
     $('aiKey').addEventListener('input', function () { state.aiKey = $('aiKey').value.trim(); save(); });
+    $('presetGemini').addEventListener('click', function () { applyPreset('gemini'); });
+    $('presetOpenai').addEventListener('click', function () { applyPreset('openai'); });
     $('aiEndpoint').addEventListener('input', function () { state.aiEndpoint = $('aiEndpoint').value.trim(); save(); });
     $('aiModel').addEventListener('input', function () { state.aiModel = $('aiModel').value.trim(); save(); });
   }
