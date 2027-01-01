@@ -157,6 +157,50 @@ try {
   await sleep(500);
   check('ai without key asks for one', (await evaluate("document.getElementById('resultTitle').textContent")) === 'محتاج مفتاح API', await evaluate("document.getElementById('resultTitle').textContent"));
 
+  // ---------- مفتاح Gemini ----------
+  await evaluate("document.getElementById('settingsBtn').click()");
+  await sleep(200);
+  await evaluate("document.getElementById('presetGemini').click()");
+  await sleep(200);
+  check('preset: endpoint filled', (await evaluate("document.getElementById('aiEndpoint').value")) === 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', await evaluate("document.getElementById('aiEndpoint').value"));
+  check('preset: model filled', (await evaluate("document.getElementById('aiModel').value")) === 'gemini-helium', await evaluate("document.getElementById('aiModel').value"));
+  check('preset: saved in state', (await evaluate("__cmdbar.state.aiEndpoint")).indexOf('generativelanguage.googleapis.com') > 0);
+  check('preset: marked active', (await evaluate("document.getElementById('presetGemini').classList.contains('on')")) === true);
+  await evaluate("document.getElementById('presetOpenai').click()");
+  await sleep(150);
+  check('preset: switching to OpenAI works', (await evaluate("document.getElementById('aiEndpoint').value")) === 'https://api.openai.com/v1/chat/completions');
+  await evaluate("document.getElementById('presetGemini').click()");
+  await evaluate("document.getElementById('presetGemini').scrollIntoView({block:'center'})");
+  await sleep(300);
+  await shot('/tmp/cmdbar-gemini.png');
+  await evaluate("document.getElementById('closeSettings').click()");
+  await sleep(150);
+
+  // مفتاح غلط → رسالة واضحة مش إجابة وهمية
+  await evaluate(`(()=>{ __cmdbar.state.aiKey='bad-key';
+    window.fetch = function(){ return Promise.resolve({ ok:false, status:401,
+      json:function(){ return Promise.resolve({ error:{ message:'API key not valid. Please pass a valid API key.' } }); } }); };
+    return 1; })()`);
+  await evaluate(`(()=>{const i=document.getElementById('cmd'); i.value='اسأل ايه أخبار الذهب'; document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true})); return 1;})()`);
+  await sleep(600);
+  check('wrong key: clear Arabic message', (await evaluate("document.getElementById('resultBody').textContent")).includes('المفتاح مرفوض'), await evaluate("document.getElementById('resultBody').textContent").then ? '' : '');
+  check('wrong key: no fake answer', (await evaluate("document.getElementById('resultTitle').textContent")) === 'الـ API رفض الطلب', await evaluate("document.getElementById('resultTitle').textContent"));
+
+  // حد الاستخدام
+  await evaluate(`window.fetch = function(){ return Promise.resolve({ ok:false, status:429,
+      json:function(){ return Promise.resolve({ error:{ message:'Quota exceeded' } }); } }); }`);
+  await evaluate(`(()=>{const i=document.getElementById('cmd'); i.value='اسأل ايه أخبار الذهب'; document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true})); return 1;})()`);
+  await sleep(600);
+  check('quota: explains the free limit', (await evaluate("document.getElementById('resultBody').textContent")).includes('حد الاستخدام'), await evaluate("document.getElementById('resultBody').textContent"));
+
+  // رد سليم
+  await evaluate(`window.fetch = function(){ return Promise.resolve({ ok:true, status:200,
+      json:function(){ return Promise.resolve({ choices:[{ message:{ content:'الذهب مرتفع النهاردة' } }] }); } }); }`);
+  await evaluate(`(()=>{const i=document.getElementById('cmd'); i.value='اسأل ايه أخبار الذهب'; document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true})); return 1;})()`);
+  await sleep(600);
+  check('valid key: shows the answer', (await evaluate("document.getElementById('resultBody').textContent")) === 'الذهب مرتفع النهاردة', await evaluate("document.getElementById('resultBody').textContent"));
+  await evaluate("__cmdbar.state.aiKey=''; try{localStorage.removeItem('cmdbar.v1')}catch(e){}");
+
   // ---------- الصوت ----------
   async function withScript(source, fn) {
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source });
