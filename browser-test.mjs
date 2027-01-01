@@ -163,7 +163,7 @@ try {
   await evaluate("document.getElementById('presetGemini').click()");
   await sleep(200);
   check('preset: endpoint filled', (await evaluate("document.getElementById('aiEndpoint').value")) === 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', await evaluate("document.getElementById('aiEndpoint').value"));
-  check('preset: model filled', (await evaluate("document.getElementById('aiModel').value")) === 'gemini-helium', await evaluate("document.getElementById('aiModel').value"));
+  check('preset: model filled', (await evaluate("document.getElementById('aiModel').value")) === 'gemini-3.1-flash-lite', await evaluate("document.getElementById('aiModel').value"));
   check('preset: saved in state', (await evaluate("__cmdbar.state.aiEndpoint")).indexOf('generativelanguage.googleapis.com') > 0);
   check('preset: marked active', (await evaluate("document.getElementById('presetGemini').classList.contains('on')")) === true);
   await evaluate("document.getElementById('presetOpenai').click()");
@@ -192,6 +192,16 @@ try {
   await evaluate(`(()=>{const i=document.getElementById('cmd'); i.value='اسأل ايه أخبار الذهب'; document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true})); return 1;})()`);
   await sleep(600);
   check('quota: explains the free limit', (await evaluate("document.getElementById('resultBody').textContent")).includes('حد الاستخدام'), await evaluate("document.getElementById('resultBody').textContent"));
+
+  // موديل أساسي بيرجع 503 → يجرب البديل لوحده
+  await evaluate(`(()=>{ let n=0; window.fetch=function(){ n++;
+      if(n===1) return Promise.resolve({ ok:false, status:503, json:function(){ return Promise.resolve({ error:{ message:'overloaded' } }); } });
+      return Promise.resolve({ ok:true, status:200, json:function(){ return Promise.resolve({ choices:[{ message:{ content:'رد الموديل البديل' } }] }); } }); };
+    return 1; })()`);
+  await evaluate(`(()=>{const i=document.getElementById('cmd'); i.value='اسأل ايه أخبار الذهب'; document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true})); return 1;})()`);
+  await sleep(700);
+  check('fallback model answers when primary 503', (await evaluate("document.getElementById('resultBody').textContent")).includes('رد الموديل البديل'), await evaluate("document.getElementById('resultBody').textContent"));
+  check('fallback model is named', (await evaluate("document.getElementById('resultBody').textContent")).includes('gemini-4-hydrogen'));
 
   // رد سليم
   await evaluate(`window.fetch = function(){ return Promise.resolve({ ok:true, status:200,
