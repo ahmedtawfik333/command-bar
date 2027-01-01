@@ -11,6 +11,8 @@
 
   function normalize(s) {
     return String(s || '')
+      .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
       .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
       .replace(/[أإآٱ]/g, 'ا')
       .replace(/ى/g, 'ي')
@@ -40,22 +42,22 @@
   }
 
   var APPS = [
-    { id: 'whatsapp', name: 'واتساب', aliases: ['واتساب', 'واتس اب', 'واتس', 'whatsapp', 'wa'], scheme: 'whatsapp://', web: 'https://wa.me/' },
-    { id: 'instagram', name: 'إنستجرام', aliases: ['انستجرام', 'انستقرام', 'انستا', 'instagram', 'insta', 'ig'], scheme: 'instagram://app', web: 'https://www.instagram.com' },
+    { id: 'whatsapp', name: 'واتساب', aliases: ['واتساب', 'واتس اب', 'واتس', 'واتساب بيزنس', 'واتساب بزنس', 'whatsapp', 'whatsapp business', 'whats app', 'wa'], scheme: 'whatsapp://', web: 'https://wa.me/' },
+    { id: 'instagram', name: 'إنستجرام', aliases: ['انستجرام', 'انستقرام', 'انستغرام', 'انستا', 'instagram', 'insta', 'ig'], scheme: 'instagram://app', web: 'https://www.instagram.com' },
     { id: 'facebook', name: 'فيسبوك', aliases: ['فيسبوك', 'فيس بوك', 'فيس', 'facebook', 'fb'], scheme: 'fb://', web: 'https://www.facebook.com' },
-    { id: 'youtube', name: 'يوتيوب', aliases: ['يوتيوب', 'youtube', 'yt'], scheme: 'youtube://', web: 'https://www.youtube.com' },
-    { id: 'maps', name: 'الخرايط', aliases: ['الخرايط', 'خرايط', 'الخريطه', 'maps', 'map', 'apple maps'], scheme: 'maps://', web: 'https://maps.apple.com/' },
-    { id: 'phone', name: 'التليفون', aliases: ['التليفون', 'تليفون', 'الهاتف', 'phone', 'dialer'], scheme: 'tel://', web: 'https://wa.me/' },
+    { id: 'youtube', name: 'يوتيوب', aliases: ['يوتيوب', 'youtube', 'you tube', 'yt'], scheme: 'youtube://', web: 'https://www.youtube.com' },
+    { id: 'maps', name: 'الخرايط', aliases: ['الخرايط', 'خرايط', 'الخريطه', 'الخريطة', 'جوجل ماب', 'جوجل مابس', 'جوجل خرائط', 'google maps', 'apple maps', 'maps', 'map'], scheme: 'maps://', web: 'https://maps.apple.com/' },
+    { id: 'phone', name: 'التليفون', aliases: ['التليفون', 'تليفون', 'الهاتف', 'phone', 'telephone', 'dialer'], scheme: 'tel://', web: 'https://wa.me/' },
     { id: 'camera', name: 'الكاميرا', aliases: ['الكاميرا', 'كاميرا', 'camera'], scheme: null,
       note: 'آيفون ما بيديش صفحة ويب صلاحية تفتح الكاميرا. الحل الوحيد: اعمل Shortcut في تطبيق الاختصارات اسمه «Camera» وشغّله من هنا.' },
     { id: 'photos', name: 'الصور', aliases: ['الصور', 'صور', 'photos', 'gallery'], scheme: 'photos-redirect://' },
-    { id: 'settings', name: 'الإعدادات', aliases: ['الاعدادات', 'اعدادات', 'settings', 'setting'], scheme: 'App-prefs:',
+    { id: 'settings', name: 'الإعدادات', aliases: ['الاعدادات', 'اعدادات', 'settings', 'setting', 'preferences'], scheme: 'App-prefs:',
       note: 'آبل بتسمح بلينك الإعدادات على بعض إصدارات iOS بس. لو ما فتحش، افتحها من الشاشة الرئيسية.' },
-    { id: 'thndr', name: 'ثندر', aliases: ['ثندر', 'thndr'], scheme: 'thndr://', web: 'https://thndr.app',
+    { id: 'thndr', name: 'ثندر', aliases: ['ثندر', 'ثاندر', 'thndr'], scheme: 'thndr://', web: 'https://thndr.app',
       note: 'لو ثندر ما فتحش، اللينك المباشر بتاعه مش متأكد منه. افتحه من الشاشة الرئيسية وقولّي وأنا أظبطه.' },
-    { id: 'gmail', name: 'جيميل', aliases: ['جيميل', 'gmail', 'البريد', 'mail'], scheme: 'googlegmail://', web: 'https://mail.google.com' },
-    { id: 'drive', name: 'درايف', aliases: ['درايف', 'drive', 'جوجل درايف'], scheme: 'googledrive://', web: 'https://drive.google.com' },
-    { id: 'calendar', name: 'التقويم', aliases: ['التقويم', 'تقويم', 'calendar', 'cal'], scheme: 'calshow://', web: 'https://calendar.google.com' },
+    { id: 'gmail', name: 'جيميل', aliases: ['جيميل', 'جى ميل', 'gmail', 'google mail', 'البريد', 'mail'], scheme: 'googlegmail://', web: 'https://mail.google.com' },
+    { id: 'drive', name: 'درايف', aliases: ['درايف', 'drive', 'جوجل درايف', 'google drive', 'gdrive'], scheme: 'googledrive://', web: 'https://drive.google.com' },
+    { id: 'calendar', name: 'التقويم', aliases: ['التقويم', 'تقويم', 'calendar', 'cal', 'التقويم'], scheme: 'calshow://', web: 'https://calendar.google.com' },
     { id: 'shortcuts', name: 'الاختصارات', aliases: ['الاختصارات', 'shortcuts'], scheme: 'shortcuts://' }
   ];
 
@@ -83,6 +85,26 @@
     var phoneInText = norm.match(/\+?\d[\d\s-]{6,}/);
     if (phoneInText) return { name: phoneInText[0].trim(), phone: normalizePhone(phoneInText[0]) };
     return null;
+  }
+
+  function escapeRe(x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  // تطبيق مذكور ككلمة كاملة في جملة قصيرة (مش أي حرف جوه كلمة)
+  function looseApp(norm) {
+    var best = null, bestLen = 0;
+    APPS.forEach(function (app) {
+      app.aliases.forEach(function (a) {
+        var an = normalize(a);
+        if (an.length < 4) return;
+        var re = new RegExp('(^|\\s)' + escapeRe(an) + '(\\s|$)');
+        if (!re.test(norm)) return;
+        var rest = norm.replace(re, ' ').replace(/\\s+/g, ' ').trim();
+        var restWords = rest ? rest.split(' ').length : 0;
+        if (restWords > 3) return;
+        if (an.length > bestLen) { best = app; bestLen = an.length; }
+      });
+    });
+    return best;
   }
 
   function stripPrefix(norm, re) { return norm.replace(re, ' ').replace(/\s+/g, ' ').trim(); }
@@ -142,7 +164,9 @@
       };
     }
 
-    if (/(ايميل|ايميلات|بريد|email|mail|inbox)/.test(n)) {
+    var openish = n.match(/^(?:افتح|open)\s*(.+)$/);
+    var openishApp = openish ? findApp(openish[1]) : null;
+    if (!openishApp && /(ايميل|ايميلات|بريد|email|mail|inbox)/.test(n)) {
       if (/(ابعت|ارسل|رد|send|reply)/.test(n)) return runService('mail-send', 'إرسال إيميل', true, raw);
       if (/(اقرا|شوف|هات|افتح|read|check|open|latest)/.test(n)) return runService('mail-read', 'قراءة الإيميل', false);
     }
@@ -209,7 +233,7 @@
 
     // 7) بحث في الخرايط
     var map = n.match(/(?:دور علي|دور على|فين|قريب مني|في الخرايط|على الخرايط|maps|map|near me|nearby|search maps)\s*(.*)$/);
-    if (map && (/خرايط|maps|map|فين|قريب|دور/.test(n))) {
+    if (map && !openishApp && (/خرايط|maps|map|فين|قريب|دور/.test(n))) {
       var q = (map[1] || '').replace(/^(عن|علي|على|for)?\s*/, '').trim();
       if (!q) return { intent: 'maps', kind: 'warn', label: 'بحث في الخرايط', detail: 'تدور على إيه؟ مثال: دور على قهوة قريبة.' };
       return {
@@ -228,7 +252,8 @@
     }
 
     // 9) فتح تطبيق
-    var openm = n.match(/^(?:افتح|شغل|open|launch)\s+(.+)$/);
+    var cleaned = n.replace(/^(?:من فضلك|لو سمحت|please|ممكن|عايز|عاوز|اريد|أريد|يا)\s+/g, '').trim();
+    var openm = cleaned.match(/^(?:افتح|شغل|شغل|open|launch|start)\s*(.+)$/);
     if (openm) {
       var app = findApp(openm[1]);
       if (app) {
@@ -255,6 +280,17 @@
         intent: 'search', kind: 'ok', label: 'بحث: ' + sm[1],
         url: 'https://www.google.com/search?q=' + encodeURIComponent(sm[1]),
         detail: 'هيبحث في جوجل عن «' + sm[1] + '» في سفاري.'
+      };
+    }
+
+    // 10.5) اسم تطبيق لوحده أو في جملة قصيرة
+    var loose = looseApp(n);
+    if (loose) {
+      if (!loose.scheme) return { intent: 'app', kind: 'warn', label: 'فتح ' + loose.name, detail: loose.note || 'مش متاح.', appId: loose.id };
+      return {
+        intent: 'app', kind: 'ok', label: 'فتح ' + loose.name,
+        url: loose.scheme, fallbackUrl: loose.web || null, appId: loose.id,
+        detail: 'هيتم فتح ' + loose.name + '. لو ما فتحش، هتلاقي زر «افتح على الويب» تحت.' + (loose.note ? '\n' + loose.note : '')
       };
     }
 
