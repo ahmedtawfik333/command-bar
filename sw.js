@@ -1,5 +1,5 @@
 /* شريط الأوامر — service worker: التطبيق يفتح أوفلاين */
-var CACHE = 'cmdbar-v8';
+var CACHE = 'cmdbar-v9';
 var ASSETS = [
   './',
   './index.html',
