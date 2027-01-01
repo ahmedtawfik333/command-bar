@@ -112,6 +112,9 @@ textarea#cmd::placeholder{color:#6F82A2}
 .vf-note{margin-top:9px;font-size:11.5px;color:var(--ink-3)}
 .vf-note b{color:#FFD08F}
 .mic.live{box-shadow:0 0 0 4px rgba(255,107,122,.18)}
+.mic.rec{background:rgba(255,107,122,.16);border-color:rgba(255,107,122,.55);color:#FFC2C8}
+.rec-dot{width:9px;height:9px;border-radius:50%;background:#FF6B7A;display:inline-block;animation:pulse 1s infinite}
+#voiceHint.recording{color:#FFC2C8}
 
 /* blocks */
 .block{margin-top:22px}
