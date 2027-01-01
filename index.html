@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>شريط الأوامر</title>
-<meta name="description" content="اكتب أمرك بالعربي أو الإنجليزي، والتطبيق ينفذه على الآيفون: يفتح تطبيق، يتصل، يبعت واتساب، يدور على مكان، يشغل Shortcut.">
-<meta name="theme-color" content="#0b1220">
+<meta name="description" content="اكتب أو اتكلم، والتطبيق ينفذ أمرك على الآيفون: يفتح تطبيق، يتصل، يبعت واتساب، يدور على مكان، يشغل Shortcut.">
+<meta name="theme-color" content="#0A0F1C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,27 +17,52 @@
 </head>
 <body>
 <div class="app">
+
   <header class="top">
     <div class="brand">
-      <img src="app-icon-180.png" alt="" width="34" height="34">
-      <div>
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 10l6 6-6 6"/><path d="M17 22h7" stroke="#2ED3A0"/>
+        </svg>
+      </span>
+      <div class="brand-text">
         <h1>شريط الأوامر</h1>
-        <p class="sub">اكتب، وهو ينفذ على الآيفون</p>
+        <p>اكتب أو اتكلم — وهو ينفّذ</p>
       </div>
     </div>
-    <button id="settingsBtn" class="icon-btn" type="button" aria-label="الإعدادات">⚙️</button>
+    <button id="settingsBtn" class="icon-btn" type="button" aria-label="الإعدادات">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.1"/><circle cx="10" cy="17" r="2.1"/>
+      </svg>
+    </button>
   </header>
 
   <main>
-    <form id="cmdForm" autocomplete="off">
+    <form id="cmdForm" class="composer" autocomplete="off">
       <label class="sr-only" for="cmd">الأمر</label>
-      <textarea id="cmd" rows="3" placeholder="مثال: افتح واتساب … أو: اقرا إيميلاتي … أو: ضيف موعد بكرة ٥ العصر" enterkeyhint="go" spellcheck="false"></textarea>
-      <button id="runBtn" class="run" type="submit">نفّذ</button>
+      <textarea id="cmd" rows="2" placeholder="مثال: افتح واتساب … أو: اقرا إيميلاتي … أو: اتصل بأنا" enterkeyhint="go" spellcheck="false"></textarea>
+      <div class="composer-bar">
+        <button id="micBtn" class="mic" type="button" aria-label="أمر بالصوت">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3"/>
+          </svg>
+          <span id="micLabel">صوت</span>
+        </button>
+        <button id="runBtn" class="run" type="submit">
+          <span>نفّذ</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>
+        </button>
+      </div>
     </form>
 
-    <div class="chips" id="chips"></div>
+    <p id="voiceHint" class="hint-line" hidden></p>
 
-    <section id="result" class="result" hidden>
+    <section class="block">
+      <div class="block-head"><h2>تطبيقات سريعة</h2><span class="block-note">دوسة واحدة</span></div>
+      <div id="appsGrid" class="apps-grid"></div>
+    </section>
+
+    <section id="result" class="result" hidden aria-live="polite">
       <div class="result-head">
         <span id="resultBadge" class="badge">تم</span>
         <strong id="resultTitle"></strong>
@@ -49,60 +74,69 @@
       </div>
     </section>
 
-    <section class="card" id="historyCard" hidden>
-      <div class="card-head">
+    <section class="block" id="historyCard" hidden>
+      <div class="block-head">
         <h2>آخر الأوامر</h2>
         <button id="clearHistory" type="button" class="link">مسح</button>
       </div>
       <ul id="historyList" class="history"></ul>
     </section>
 
-    <section class="card note">
-      <h2>اللي بيعمله فعلًا</h2>
-      <p>آيفون ما بيديش أي تطبيق صلاحية إنه يتحكم في تطبيق تاني. اللي بيشتغل بجد: فتح تطبيق بلينك مباشر، مكالمة، رسالة واتساب جاهزة، بحث في الخرايط، وتشغيل Shortcut. الباقي بيقولك بصراحة إنه مش متاح بدل ما يدّعي نجاح.</p>
-    </section>
+    <details class="block info">
+      <summary>
+        <span>إيه اللي بيشتغل فعلًا على الآيفون؟</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+      </summary>
+      <p>آيفون ما بيديش أي تطبيق صلاحية إنه يتحكم في تطبيق تاني. اللي بيشتغل بجد: فتح تطبيق بلينك مباشر، مكالمة، رسالة واتساب جاهزة، بحث في الخرايط، وتشغيل Shortcut. والخدمات (إيميل، تقويم، درايف) بتمشي عن طريق شورتكت انت بتعمله مرة واحدة. الباقي بيقولك بصراحة إنه مش متاح بدل ما يدّعي نجاح.</p>
+    </details>
   </main>
 
   <footer class="foot">
-    <span>بيشتغل أوفلاين بعد أول فتحة</span>
-    <span id="swState" class="dot">…</span>
+    <span class="pill" id="swState">…</span>
+    <span>شريط الأوامر · نسخة الويب</span>
   </footer>
 </div>
 
 <div id="settingsPanel" class="sheet" hidden>
   <div class="sheet-inner">
-    <div class="card-head">
+    <div class="sheet-head">
       <h2>الإعدادات</h2>
-      <button id="closeSettings" type="button" class="icon-btn" aria-label="إغلاق">✕</button>
+      <button id="closeSettings" type="button" class="icon-btn" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
 
     <h3>جهات الاتصال</h3>
     <p class="hint">الأسماء اللي هتكلمها أو تبعتلها واتساب. اكتب الاسم والرقم بالكود الدولي.</p>
-    <ul id="contactsList" class="contacts"></ul>
+    <ul id="contactsList" class="rows"></ul>
     <form id="contactForm" class="row">
       <input id="contactName" placeholder="الاسم" required>
       <input id="contactPhone" placeholder="+2010…" inputmode="tel" required>
       <button type="submit" class="add">أضف</button>
     </form>
 
+    <h3>الصوت</h3>
+    <p class="hint">لو المتصفح مش بيدعم التسجيل جوه الصفحة، التطبيق بيشغّل Shortcut بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.</p>
+    <div class="field"><label for="voiceShortcut">اسم شورتكت الديكتيشن</label><input id="voiceShortcut" placeholder="Dictate to Command Bar" dir="auto"></div>
+
     <h3>Shortcuts</h3>
-    <p class="hint">أسماء الشورتكتس اللي عايز تشغلها من هنا. تقدر تكتب اسم واحد أو تسيبها فاضية.</p>
+    <p class="hint">أسماء شورتكتس تحب تشغلها بالاسم من هنا.</p>
     <form id="shortcutForm" class="row">
       <input id="shortcutName" placeholder="اسم الشورتكت">
       <button type="submit" class="add">حفظ</button>
     </form>
-    <ul id="shortcutsList" class="contacts"></ul>
+    <ul id="shortcutsList" class="rows"></ul>
 
     <h3>خدمات فيها API (عن طريق Shortcut)</h3>
-    <p class="hint">الصفحة ما ينفعش تخزن مفاتيح الخدمات. فكل خدمة بتشتغل بـ Shortcut انت بتعمله مرة واحدة في تطبيق الاختصارات. سيب الخانة فاضية لو مش عايز الخدمة دي.</p>
-    <div class="field"><label for="scMailRead">قراءة الإيميل</label><input id="scMailRead" placeholder="Mail Inbox"></div>
-    <div class="field"><label for="scMailSend">إرسال إيميل</label><input id="scMailSend" placeholder="Mail Send"></div>
-    <div class="field"><label for="scCalendarAdd">إضافة موعد في التقويم</label><input id="scCalendarAdd" placeholder="Calendar Add"></div>
-    <div class="field"><label for="scDriveSave">حفظ في درايف</label><input id="scDriveSave" placeholder="Drive Save"></div>
+    <p class="hint">الصفحة ما ينفعش تخزن مفاتيح الخدمات. فكل خدمة بتشتغل بـ Shortcut انت بتعمله مرة واحدة. سيب الخانة فاضية لو مش عايز الخدمة دي.</p>
+    <div class="field"><label for="scMailRead">قراءة الإيميل</label><input id="scMailRead" placeholder="Mail Inbox" dir="auto"></div>
+    <div class="field"><label for="scMailSend">إرسال إيميل</label><input id="scMailSend" placeholder="Mail Send" dir="auto"></div>
+    <div class="field"><label for="scCalendarAdd">إضافة موعد في التقويم</label><input id="scCalendarAdd" placeholder="Calendar Add" dir="auto"></div>
+    <div class="field"><label for="scDriveSave">حفظ في درايف</label><input id="scDriveSave" placeholder="Drive Save" dir="auto"></div>
 
     <h3>مفتاح API (اختياري)</h3>
     <p class="hint warn-text">لو حطيت مفتاح هنا، بيتخزن على الجهاز بس (مش بيتبعت لأي سيرفر بتاعنا). أي حد ماسك الموبايل بتاعك ويقدر يفتح المتصفح يقدر يقراه. لو مش محتاجه، سيبه فاضي.</p>
-    <div class="field"><label for="aiKey">المفتاح</label><input id="aiKey" type="password" placeholder="sk-…" autocomplete="off"></div>
+    <div class="field"><label for="aiKey">المفتاح</label><input id="aiKey" type="password" placeholder="sk-…" autocomplete="off" dir="ltr"></div>
     <div class="field"><label for="aiEndpoint">عنوان الـ API</label><input id="aiEndpoint" dir="ltr" placeholder="https://api.openai.com/v1/chat/completions"></div>
     <div class="field"><label for="aiModel">الموديل</label><input id="aiModel" dir="ltr" placeholder="gpt-4o-mini"></div>
     <p class="hint">ده بيخلّي أمر «اسأل …» يشتغل من جوه التطبيق. لو المزود بيرفض الطلبات من المتصفح (CORS) هيظهرلك الخطأ بصراحة.</p>
