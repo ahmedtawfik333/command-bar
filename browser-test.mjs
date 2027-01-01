@@ -1,15 +1,17 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
-const PORT = 8124, CDP = 9224;
+const PORT = 8126, CDP = 9226;
 import { execSync } from 'node:child_process';
-try { execSync('rm -rf /tmp/cmdbar-profile'); } catch (e) {}
+try { execSync('rm -rf /tmp/cmdbar-profile /tmp/cmdbar-profile2'); } catch (e) {}
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(...a);
 
-const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: process.cwd(), stdio: 'ignore' });
+const TARGET = process.env.TARGET || '';
+const BASE = TARGET || `http://127.0.0.1:${PORT}`;
+const server = TARGET ? { kill(){} } : spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: process.cwd(), stdio: 'ignore' });
 const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${CDP}`,
-  '--user-data-dir=/tmp/cmdbar-profile', '--window-size=390,844', 'about:blank'], { stdio: 'ignore' });
+  `--user-data-dir=${process.env.PROFILE || '/tmp/cmdbar-profile'}`, '--window-size=390,844', 'about:blank'], { stdio: 'ignore' });
 
 let ws, id = 0;
 const pending = new Map();
@@ -68,12 +70,12 @@ try {
   await connect();
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
-  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/index.html` });
+  await send('Page.navigate', { url: `${BASE}/index.html` });
   await waitLoad(); await sleep(1200);
 
   check('title is Arabic app title', (await evaluate('document.title')) === 'شريط الأوامر', await evaluate('document.title'));
   check('dir=rtl', (await evaluate('document.documentElement.dir')) === 'rtl');
-  check('chips rendered', (await evaluate("document.querySelectorAll('.chip').length")) >= 6);
+  check('app tiles rendered', (await evaluate("document.querySelectorAll('.app-tile').length")) >= 8, String(await evaluate("document.querySelectorAll('.app-tile').length")));
   check('manifest linked', (await evaluate("!!document.querySelector('link[rel=manifest]')")) === true);
   check('apple standalone meta', (await evaluate("!!document.querySelector('meta[name=\"apple-mobile-web-app-capable\"]')")) === true);
   const swReady = await evaluate("navigator.serviceWorker.ready.then(r=>!!r.active)");
@@ -114,6 +116,7 @@ try {
   await sleep(400);
   check('result panel visible', (await evaluate("document.getElementById('result').hidden")) === false);
   check('result badge honest', (await evaluate("document.getElementById('resultBadge').textContent")) === 'مش متاح', await evaluate("document.getElementById('resultBadge').textContent"));
+  await shot('/tmp/cmdbar-result.png');
   check('history has entry', (await evaluate("document.querySelectorAll('#historyList li').length")) >= 1);
 
   // إعادة تحميل: التاريخ محفوظ
@@ -144,13 +147,36 @@ try {
   await sleep(500);
   check('ai without key asks for one', (await evaluate("document.getElementById('resultTitle').textContent")) === 'محتاج مفتاح API', await evaluate("document.getElementById('resultTitle').textContent"));
 
+  // الصوت: في Chrome فيه تعرف داخل الصفحة
+  check('voice: in-page mode detected', (await evaluate("__cmdbar.voice.mode()")) === 'in-page', await evaluate("__cmdbar.voice.mode()"));
+  check('voice: hint hidden when in-page', (await evaluate("document.getElementById('voiceHint').hidden")) === true);
+  check('voice: shortcut name default', (await evaluate("__cmdbar.voice.shortcutName()")) === 'Dictate to Command Bar', await evaluate("__cmdbar.voice.shortcutName()"));
+  check('settings has voice shortcut field', (await evaluate("!!document.getElementById('voiceShortcut')")) === true);
+
+  // دخول أمر من الشورتكت: ?cmd=
+  await send('Page.navigate', { url: `${BASE}/index.html?cmd=${encodeURIComponent('افتح واتساب')}` });
+  await waitLoad(); await sleep(900);
+  check('voice intake fills the box', (await evaluate("document.getElementById('cmd').value")) === 'افتح واتساب', await evaluate("document.getElementById('cmd').value"));
+  check('voice intake shows a result', (await evaluate("document.getElementById('resultTitle').textContent")) === 'أمر جاي من الصوت', await evaluate("document.getElementById('resultTitle').textContent"));
+  check('voice intake cleans the URL', (await evaluate("location.search")) === '', await evaluate("location.search"));
+
+  // فرع الشورتكت: بدون SpeechRecognition
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;" });
+  await send('Page.navigate', { url: `${BASE}/index.html` });
+  await waitLoad(); await sleep(900);
+  check('voice: falls back to shortcut mode', (await evaluate("__cmdbar.voice.mode()")) === 'shortcut', await evaluate("__cmdbar.voice.mode()"));
+  check('voice: hint explains the shortcut', (await evaluate("document.getElementById('voiceHint').textContent")).includes('Dictate to Command Bar'), await evaluate("document.getElementById('voiceHint').textContent"));
+  await evaluate("document.getElementById('micBtn').click()");
+  await sleep(600);
+  check('voice: mic shows the dictation route', (await evaluate("document.getElementById('resultTitle').textContent")) === 'الديكتيشن', await evaluate("document.getElementById('resultTitle').textContent"));
+
   // أوفلاين: SW يخدم الصفحة من الكاش
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
-  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/index.html` });
+  await send('Page.navigate', { url: `${BASE}/index.html` });
   await sleep(2500);
   const offlineTitle = await evaluate('document.title');
-  const offlineChips = await evaluate("document.querySelectorAll('.chip').length");
-  check('offline: page loads from cache', offlineTitle === 'شريط الأوامر' && offlineChips >= 6, `title=${offlineTitle} chips=${offlineChips}`);
+  const offlineChips = await evaluate("document.querySelectorAll('.app-tile').length");
+  check('offline: page loads from cache', offlineTitle === 'شريط الأوامر' && offlineChips >= 8, `title=${offlineTitle} tiles=${offlineChips}`);
   await shot('/tmp/cmdbar-offline.png');
   await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 
