@@ -62,6 +62,7 @@
       <ol>
         <li><b>جوه الصفحة:</b> لو سفاري سامح بالميكروفون، بتدوس «صوت» وبتتكلم، والأمر بيتكتب ويتنفّذ لوحده.</li>
         <li><b>Shortcut:</b> لو التسجيل اتقفل (تطبيق مثبّت على الشاشة الرئيسية، أو إذن مرفوض)، بيشغّل Shortcut اسمه <b id="vhShortcut">Dictate to Command Bar</b> بيدوّن كلامك ويرجّعه للتطبيق، والتطبيق بينفّذه على طول.</li>
+        <li><b>الصوت الدقيق (AI):</b> لو حاطط مفتاح Gemini، زر «صوت» بيسجل صوتك ويبعته لجوجل يفرّغه بالمصري زي ما اتكلم بالظبط — أدق بكتير من ديكتيشن آبل.</li>
         <li><b>ميكروفون الكيبورد:</b> أسهل طريق ومن غير أي إعداد — دوس الميكروفون على كيبورد الآيفون واتكلم جوه الصندوق.</li>
       </ol>
     </details>
@@ -127,6 +128,9 @@
     <h3>الصوت</h3>
     <p class="hint">لو المتصفح مش بيدعم التسجيل جوه الصفحة، التطبيق بيشغّل Shortcut بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.</p>
     <div class="field"><label for="voiceShortcut">اسم شورتكت الديكتيشن</label><input id="voiceShortcut" placeholder="Dictate to Command Bar" dir="auto"></div>
+    <label class="check"><input id="accurateVoice" type="checkbox"> الصوت الدقيق بالـ AI (يسجل صوتك ويبعته لـ Gemini ويطلّع نص مصري حرفي)</label>
+    <div class="field"><label for="transcribeModel">موديل التفريغ</label><input id="transcribeModel" dir="ltr" placeholder="gemini-3.1-flash-lite"></div>
+    <p class="hint">التسجيل بيتبعت لجوجل بمفتاحك (الخطة المجانية) عشان يفرّغه — مش لأي سيرفر بتاعنا. من غير مفتاح، التطبيق بيرجع للتعرف العادي في المتصفح.</p>
     <div class="field"><label for="shortcutUrl">رابط تثبيت الشورتكت (iCloud)</label><input id="shortcutUrl" placeholder="https://www.icloud.com/shortcuts/…" dir="ltr"></div>
     <p class="hint">لو عندك رابط الشورتكت من iCloud، حطه هنا — التطبيق بيعرض زرار تثبيت بدوسة واحدة. لو لسه مفيش، فيه زرار «طريقة عمل الشورتكت» بخطوات جاهزة.</p>
     <label class="check"><input id="shortcutInstalled" type="checkbox"> الشورتكت متسطّب على الموبايل (يسمح للتطبيق يشغّله على طول)</label>
