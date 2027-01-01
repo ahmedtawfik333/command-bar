@@ -132,7 +132,8 @@
   var PRESETS = {
     gemini: {
       endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-      model: 'gemini-helium'
+      model: 'gemini-3.1-flash-lite',
+      fallbackModel: 'gemini-4-hydrogen'
     },
     openai: {
       endpoint: 'https://api.openai.com/v1/chat/completions',
@@ -157,7 +158,7 @@
   function aiErrorText(status, j) {
     var raw = (j && j.error && (j.error.message || j.error.status)) || '';
     if (status === 400) {
-      return 'المفتاح أو الموديل مش مقبول (400).' + (raw ? '\n' + raw : '') + '\nاتأكد إن المفتاح من Google AI Studio، وإن الموديل من الموديلات المجانية زي gemini-helium.';
+      return 'المفتاح أو الموديل مش مقبول (400).' + (raw ? '\n' + raw : '') + '\nاتأكد إن المفتاح من Google AI Studio، وإن الموديل من الموديلات المتاحة زي gemini-3.1-flash-lite.';
     }
     if (status === 401 || status === 403) {
       return 'المفتاح مرفوض أو مش مفعّل (HTTP ' + status + ').' + (raw ? '\n' + raw : '') + '\nجرّب مفتاح جديد من Google AI Studio، أو اتأكد إن الـ API مفعّل على المشروع.';
@@ -166,7 +167,7 @@
       return 'وصلت لحد الاستخدام المجاني (429).' + (raw ? '\n' + raw : '') + '\nاستنى شوية وجرّب تاني.';
     }
     if (status === 404) {
-      return 'الموديل مش موجود على الحساب (404).' + (raw ? '\n' + raw : '') + '\nدوس «Gemini (مجاني)» في الإعدادات وخلّي الموديل gemini-helium.';
+      return 'الموديل مش موجود على الحساب (404).' + (raw ? '\n' + raw : '') + '\nدوس «Gemini (مجاني)» في الإعدادات وخلّي الموديل gemini-3.1-flash-lite (أو gemini-4-hydrogen).';
     }
     return 'الـ API رفض الطلب (HTTP ' + status + ').' + (raw ? '\n' + raw : '');
   }
@@ -178,21 +179,33 @@
       return;
     }
     showResult({ kind: 'ok', label: 'بيسأل…', detail: 'لحظة واحدة…' });
-    fetch(state.aiEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.aiKey },
-      body: JSON.stringify({ model: state.aiModel, messages: [{ role: 'user', content: r.prompt }], max_tokens: 500 })
-    }).then(function (res) {
-      return res.json().then(function (j) { return { ok: res.ok, status: res.status, j: j }; },
-                             function () { return { ok: res.ok, status: res.status, j: null }; });
+    function callModel(model) {
+      return fetch(state.aiEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.aiKey },
+        body: JSON.stringify({ model: model, messages: [{ role: 'user', content: r.prompt }], max_tokens: 500 })
+      }).then(function (res) {
+        return res.json().then(function (j) { return { ok: res.ok, status: res.status, j: j }; },
+                               function () { return { ok: res.ok, status: res.status, j: null }; });
+      });
+    }
+    var fb = (PRESETS.gemini && state.aiModel === PRESETS.gemini.model) ? PRESETS.gemini.fallbackModel : null;
+    callModel(state.aiModel).then(function (first) {
+      if (first.ok || !fb || (first.status !== 404 && first.status !== 503)) return first;
+      showResult({ kind: 'ok', label: 'بجرّب موديل بديل…', detail: '«' + state.aiModel + '» رجّع ' + first.status + '، بجرّب ' + fb + '.' });
+      return callModel(fb).then(function (second) {
+        if (second.ok) second.usedFallback = fb;
+        return second;
+      });
     }).then(function (o) {
       if (!o.ok) {
         showResult({ kind: 'warn', label: 'الـ API رفض الطلب', detail: aiErrorText(o.status, o.j) });
         return;
       }
       var text = o.j && o.j.choices && o.j.choices[0] && o.j.choices[0].message && o.j.choices[0].message.content;
+      var note = o.usedFallback ? '\n\n(الموديل الأساسي رجّع خطأ، فاستخدمت ' + o.usedFallback + '.)' : '';
       showResult({ kind: text ? 'ok' : 'warn', label: text ? 'الإجابة' : 'رد غير متوقع',
-        detail: text || JSON.stringify(o.j).slice(0, 400) });
+        detail: (text || JSON.stringify(o.j).slice(0, 400)) + note });
     }).catch(function (err) {
       showResult({ kind: 'warn', label: 'مش قادر أوصل للـ API',
         detail: 'غالبًا المزود بيرفض الطلبات الجاية من المتصفح (CORS)، أو مفيش نت. ' + err.message });
