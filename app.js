@@ -11,6 +11,7 @@
       history: [],
       serviceShortcuts: { mailRead: 'Mail Inbox', mailSend: 'Mail Send', calendarAdd: 'Calendar Add', driveSave: 'Drive Save' },
       voiceShortcut: 'Dictate to Command Bar',
+      shortcutUrl: '', shortcutInstalled: false,
       aiKey: '', aiEndpoint: 'https://api.openai.com/v1/chat/completions', aiModel: 'gpt-4o-mini'
     };
   }
@@ -27,6 +28,8 @@
         history: Array.isArray(s.history) ? s.history : [],
         serviceShortcuts: (s.serviceShortcuts && typeof s.serviceShortcuts === 'object') ? s.serviceShortcuts : d.serviceShortcuts,
         voiceShortcut: typeof s.voiceShortcut === 'string' && s.voiceShortcut ? s.voiceShortcut : d.voiceShortcut,
+        shortcutUrl: typeof s.shortcutUrl === 'string' ? s.shortcutUrl : '',
+        shortcutInstalled: s.shortcutInstalled === true,
         aiKey: typeof s.aiKey === 'string' ? s.aiKey : '',
         aiEndpoint: s.aiEndpoint || d.aiEndpoint,
         aiModel: s.aiModel || d.aiModel
@@ -294,38 +297,52 @@
     unknown: 'حصل خطأ في التسجيل.'
   };
 
-  function fail(reason, extra) {
+  function voiceCard(opts) {
+    showResult({ kind: 'warn', label: opts.title || 'الصوت محتاج خطوة', detail: '' });
+    result.querySelector('.result-actions').innerHTML = '';
+    var card = document.createElement('div');
+    card.className = 'voice-fallback';
+    card.innerHTML = '<div class="vf-title"></div><div class="vf-body"></div>' +
+      '<div class="vf-actions"><button type="button" class="run vf-kb">ميكروفون الكيبورد</button>' +
+      '<button type="button" class="ghost vf-install">تثبيت الشورتكت</button></div>' +
+      '<div class="vf-note">مفيش حاجة هتشتغل لوحدها من غير موافقتك.</div>';
+    card.querySelector('.vf-title').textContent = opts.title || 'الصوت محتاج خطوة';
+    card.querySelector('.vf-body').textContent = opts.body || '';
+    card.querySelector('.vf-kb').addEventListener('click', focusKeyboardMic);
+    card.querySelector('.vf-install').addEventListener('click', openShortcutSheet);
+    result.appendChild(card);
+    return card;
+  }
+
+  function focusKeyboardMic() {
+    showResult({
+      kind: 'ok', label: 'ميكروفون الكيبورد',
+      detail: 'دوس في الصندوق فوق، وبعدين دوس أيقونة الميكروفون على كيبورد الآيفون (جنب المسافة) واتكلم. الكلام بيتكتب في الصندوق، وبعدها «نفّذ» أو Enter من الكيبورد.\nده مش محتاج أي شورتكت ولا إعداد.'
+    });
+    try { input.focus(); } catch (e) {}
+  }
+
+  function openShortcutSheet() {
+    var box = $('installLinkBox'), link = $('installLink');
+    var url = (state.shortcutUrl || '').trim();
+    if (url && link) {
+      link.href = 'shortcuts://import-shortcut/?url=' + encodeURIComponent(url) + '&name=' + encodeURIComponent(state.voiceShortcut || 'Dictate to Command Bar');
+      box.hidden = false;
+    } else if (box) {
+      box.hidden = true;
+    }
+    $('shortcutSheet').hidden = false;
+  }
+
+  function fail(reason) {
     lastReason = reason;
     stopRec();
     status('');
     var why = REASONS[reason] || REASONS.unknown;
-    var card = document.createElement('div');
-    card.className = 'voice-fallback';
-    card.innerHTML = '<div class="vf-title">' + (extra && extra.title ? extra.title : 'الصوت جوه الصفحة مش شغال') + '</div>' +
-      '<div class="vf-body"></div>' +
-      '<div class="vf-actions"><button type="button" class="run vf-go">شغّل شورتكت الديكتيشن</button>' +
-      '<button type="button" class="ghost vf-cancel">إلغاء</button></div>' +
-      '<div class="vf-note">هيشتغل لوحده كمان <b class="vf-count">3</b> ثواني…</div>';
-    card.querySelector('.vf-body').textContent = why + '\n' +
-      'الطريق اللي بيشتغل دايمًا: Shortcut «' + (state.voiceShortcut || 'Dictate to Command Bar') + '» بيدوّن كلامك ويرجع يفتح التطبيق بالأمر — وبينفّذ على طول.';
-
-    showResult({ kind: 'warn', label: 'الطريق البديل للصوت', detail: '' });
-    result.querySelector('.result-actions').innerHTML = '';
-    result.appendChild(card);
-
-    var countEl = card.querySelector('.vf-count');
-    var left = 3;
-    cancelled = false;
-    var tick = setInterval(function () {
-      left -= 1;
-      if (countEl) countEl.textContent = String(Math.max(0, left));
-      if (left <= 0) { clearInterval(tick); if (!cancelled) runVoiceShortcut(); }
-    }, 1000);
-
-    card.querySelector('.vf-go').addEventListener('click', function () { clearInterval(tick); runVoiceShortcut(); });
-    card.querySelector('.vf-cancel').addEventListener('click', function () {
-      clearInterval(tick); cancelled = true; card.remove();
-      showResult({ kind: 'warn', label: 'اتلغى', detail: 'اكتب أمرك في الصندوق، أو استخدم ميكروفون الكيبورد في الآيفون — بيدوّن جوه الصندوق على طول.' });
+    var name = state.voiceShortcut || 'Dictate to Command Bar';
+    voiceCard({
+      title: 'الصوت جوه الصفحة مش شغال',
+      body: why + '\n\nعشان الصوت يشتغل من زر «صوت» محتاج Shortcut اسمه «' + name + '» — وده مش متسطّب على الموبايل دلوقتي.\n\nأسهل بديل: ميكروفون الكيبورد، مش محتاج أي حاجة ولا إعداد.'
     });
   }
 
@@ -385,17 +402,43 @@
     });
   }
 
+  var launchedAt = 0;
+
   function runVoiceShortcut() {
     var name = state.voiceShortcut || 'Dictate to Command Bar';
+    if (!state.shortcutInstalled) {
+      lastRoute = 'not-installed';
+      voiceCard({
+        title: 'الشورتكت مش على الموبايل',
+        body: '«' + name + '» مش متسطّب على الآيفون، فمش هينفع التطبيق يشغّله (iOS بيرد «The file doesn\'t exist»).\n\nقدامك طريقين: تثبيت الشورتكت مرة واحدة، أو ميكروفون الكيبورد اللي بيشتغل على طول من غير أي إعداد.'
+      });
+      return;
+    }
     lastRoute = 'shortcut';
+    launchedAt = Date.now();
     showResult({
       kind: 'ok', label: 'الديكتيشن',
       url: 'shortcuts://run-shortcut?name=' + encodeURIComponent(name),
-      detail: 'هيتم تشغيل Shortcut «' + name + '»: بيدوّن كلامك ويرجع يفتح التطبيق بالأمر — والتطبيق بينفّذه على طول من غير ما تدوس حاجة.'
+      detail: 'هيتم تشغيل Shortcut «' + name + '»: بيدوّن كلامك ويرجع يفتح التطبيق بالأمر — والتطبيق بينفّذه على طول.'
     });
     addHistory('🎤 ' + name, { kind: 'ok' });
     window.location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(name);
   }
+
+  // لو رجع للتطبيق بسرعة يبقى الشورتكت مش موجود أو ما اشتغلش
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    if (!launchedAt) return;
+    var dt = Date.now() - launchedAt;
+    launchedAt = 0;
+    if (dt < 2500) {
+      lastRoute = 'returned-fast';
+      voiceCard({
+        title: 'الشورتكت ما اشتغلش',
+        body: 'رجعت للتطبيق بسرعة، يعني iOS ما لاقاش الشورتكت «' + (state.voiceShortcut || 'Dictate to Command Bar') + '» أو ما شغّلوش.\n\nلو لسه ما سطّبتوش، ثبّته من هنا مرة واحدة. ولو مش عايز، ميكروفون الكيبورد شغال على طول.'
+      });
+    }
+  });
 
   function onMic() {
     if (listening) { stopRec(); status('اتوقف التسجيل. اكتب أو جرّب تاني.'); return; }
@@ -462,6 +505,8 @@
       }).catch(function () {});
     }
   });
+  $('closeShortcutSheet').addEventListener('click', function () { $('shortcutSheet').hidden = true; });
+  $('focusMicBtn').addEventListener('click', function () { $('shortcutSheet').hidden = true; focusKeyboardMic(); });
   $('clearHistory').addEventListener('click', function () {
     state.history = []; save(); renderHistory();
   });
@@ -530,6 +575,10 @@
       el.addEventListener('input', function () { state.serviceShortcuts[f[1]] = el.value.trim(); save(); });
     });
     $('voiceShortcut').value = state.voiceShortcut;
+    $('shortcutUrl').value = state.shortcutUrl;
+    $('shortcutUrl').addEventListener('input', function () { state.shortcutUrl = $('shortcutUrl').value.trim(); save(); });
+    $('shortcutInstalled').checked = state.shortcutInstalled === true;
+    $('shortcutInstalled').addEventListener('change', function () { state.shortcutInstalled = $('shortcutInstalled').checked; save(); });
     $('voiceShortcut').addEventListener('input', function () {
       state.voiceShortcut = $('voiceShortcut').value.trim() || 'Dictate to Command Bar';
       save(); renderVoiceHint();
@@ -585,6 +634,9 @@
       route: function () { return lastRoute; },
       shortcutName: function () { return state.voiceShortcut; },
       forceStandalone: function (v) { forcedStandalone = v; },
+      launchShortcut: runVoiceShortcut,
+      installUrl: function () { return $('installLink') ? $('installLink').getAttribute('href') : ''; },
+      sheetOpen: function () { return !$('shortcutSheet').hidden; },
       start: function () { onMic(); }
     }
   };
