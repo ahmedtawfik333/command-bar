@@ -252,7 +252,7 @@ try {
     check('voice: history logged the spoken command', (await evaluate("__cmdbar.state.history[0].cmd")) === 'نظف الذاكرة', await evaluate("__cmdbar.state.history[0].cmd"));
   });
 
-  // 2) إذن الميكروفون مرفوض → بديل تلقائي
+  // 2) إذن الميكروفون مرفوض → كارت واضح، ومفيش تشغيل لشورتكت مش مسطّب
   await withScript(`
     navigator.mediaDevices = navigator.mediaDevices || {};
     navigator.mediaDevices.getUserMedia = function(){ var e = new Error('denied'); e.name='NotAllowedError'; return Promise.reject(e); };
@@ -262,12 +262,23 @@ try {
     await sleep(500);
     check('voice: permission denial is named', (await evaluate('__cmdbar.voice.reason()')) === 'denied', await evaluate('__cmdbar.voice.reason()'));
     check('voice: fallback card appears', (await evaluate("!!document.querySelector('.voice-fallback')")) === true);
-    check('voice: fallback names the shortcut', (await evaluate("document.querySelector('.vf-body').textContent")).includes('Dictate to Command Bar'));
-    await sleep(3300);
-    check('voice: fallback runs by itself', (await evaluate('__cmdbar.voice.route()')) === 'shortcut', await evaluate('__cmdbar.voice.route()'));
+    check('voice: card explains the shortcut is missing', (await evaluate("document.querySelector('.vf-body').textContent")).includes('مش متسطّب'), await evaluate("document.querySelector('.vf-body').textContent").then ? '' : '');
+    check('voice: keyboard mic offered', (await evaluate("!!document.querySelector('.vf-kb')")) === true);
+    check('voice: nothing auto-launches', (await evaluate('__cmdbar.voice.route()')) !== 'shortcut', await evaluate('__cmdbar.voice.route()'));
+    // تثبيت الشورتكت: من غير رابط → مفيش زرار import، وبتظهر الخطوات
+    await evaluate("document.querySelector('.vf-install').click()");
+    await sleep(300);
+    check('install: sheet opens with the steps', (await evaluate('__cmdbar.voice.sheetOpen()')) === true);
+    check('install: no import link without a URL', (await evaluate("document.getElementById('installLinkBox').hidden")) === true);
+    check('install: steps listed', (await evaluate("document.querySelectorAll('.steps li').length")) === 5, String(await evaluate("document.querySelectorAll('.steps li').length")));
+    // ميكروفون الكيبورد
+    await evaluate("document.getElementById('focusMicBtn').click()");
+    await sleep(250);
+    check('keyboard mic: card names the route', (await evaluate("document.getElementById('resultTitle').textContent")) === 'ميكروفون الكيبورد', await evaluate("document.getElementById('resultTitle').textContent"));
+    check('keyboard mic: focuses the box', (await evaluate("document.activeElement && document.activeElement.id")) === 'cmd', await evaluate("document.activeElement && document.activeElement.id"));
   });
 
-  // 3) مفيش دعم للتسجيل → بديل تلقائي
+  // 3) مفيش دعم للتسجيل
   await withScript(`
     delete window.SpeechRecognition; delete window.webkitSpeechRecognition;
     navigator.mediaDevices = navigator.mediaDevices || {};
@@ -280,27 +291,33 @@ try {
     check('voice: hint explains the route', (await evaluate("document.getElementById('voiceHint').textContent")).includes('Dictate to Command Bar'));
   });
 
-  // 4) الشاشة الرئيسية (standalone) → طريق الشورتكت، وشرح مختلف
+  // 4) الشاشة الرئيسية (standalone)
   await withScript(SR_STUB, async () => {
     await evaluate('__cmdbar.voice.forceStandalone(true)');
     await evaluate("document.getElementById('micBtn').click()");
     await sleep(400);
     check('voice: standalone skips in-page', (await evaluate('__cmdbar.voice.reason()')) === 'standalone', await evaluate('__cmdbar.voice.reason()'));
     check('voice: standalone message names the home screen', (await evaluate("document.querySelector('.vf-body').textContent")).includes('الشاشة الرئيسية'));
-    check('voice: standalone hint differs from tab', (await evaluate("document.getElementById('voiceHint').textContent")).length >= 0);
+    await shot('/tmp/cmdbar-voice-fallback.png');
   });
 
-  await shot('/tmp/cmdbar-voice-fallback.png');
-
-  // 5) الإلغاء يوقف البديل التلقائي
+  // 5) رابط iCloud + الشورتكت مسطّب
   await withScript(SR_STUB, async () => {
-    await evaluate('__cmdbar.voice.forceStandalone(true)');
-    await evaluate("document.getElementById('micBtn').click()");
-    await sleep(400);
-    await evaluate("document.querySelector('.vf-cancel').click()");
-    await sleep(3300);
-    check('voice: cancel stops the auto fallback', (await evaluate('__cmdbar.voice.route()')) !== 'shortcut', await evaluate('__cmdbar.voice.route()'));
-    check('voice: cancel explains typing instead', (await evaluate("document.getElementById('resultTitle').textContent")) === 'اتلغى', await evaluate("document.getElementById('resultTitle').textContent"));
+    await evaluate("__cmdbar.state.shortcutUrl='https://www.icloud.com/shortcuts/abc123'; __cmdbar.voice.launchShortcut()");
+    await sleep(200);
+    check('install: no launch while not installed', (await evaluate('__cmdbar.voice.route()')) === 'not-installed', await evaluate('__cmdbar.voice.route()'));
+    await evaluate("document.querySelector('.vf-install').click()");
+    await sleep(250);
+    const href = await evaluate('__cmdbar.voice.installUrl()');
+    check('install: import link built from the iCloud URL', href.indexOf('shortcuts://import-shortcut/?url=https%3A%2F%2Fwww.icloud.com%2Fshortcuts%2Fabc123') === 0, href);
+    check('install: link box visible with URL', (await evaluate("document.getElementById('installLinkBox').hidden")) === false);
+    check('install: link names the shortcut', href.includes('name=Dictate%20to%20Command%20Bar'), href);
+    await evaluate("document.getElementById('closeShortcutSheet').click()");
+    await sleep(150);
+    // بعد ما يعلّم إنه مسطّب، يبقى يشغّله
+    await evaluate("__cmdbar.state.shortcutInstalled=true; __cmdbar.voice.launchShortcut()");
+    await sleep(300);
+    check('voice: launches once marked installed', (await evaluate('__cmdbar.voice.route()')) === 'shortcut', await evaluate('__cmdbar.voice.route()'));
   });
 
   // 6) أمر صوتي جاي من الشورتكت بينفّذ لوحده
