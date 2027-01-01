@@ -143,6 +143,17 @@
     <div class="field"><label for="scDriveSave">حفظ في درايف</label><input id="scDriveSave" placeholder="Drive Save" dir="auto"></div>
 
     <h3>مفتاح API (اختياري)</h3>
+    <div class="presets">
+      <button type="button" id="presetGemini" class="preset">
+        <span class="preset-name">Gemini (مجاني)</span>
+        <span class="preset-sub">generativelanguage.googleapis.com · gemini-helium</span>
+      </button>
+      <button type="button" id="presetOpenai" class="preset">
+        <span class="preset-name">OpenAI</span>
+        <span class="preset-sub">api.openai.com · gpt-4o-mini</span>
+      </button>
+    </div>
+    <p class="hint">دوسة واحدة تملّي العنوان والموديل، وبعدها تحط المفتاح في الخانة اللي تحت.</p>
     <p class="hint warn-text">لو حطيت مفتاح هنا، بيتخزن على الجهاز بس (مش بيتبعت لأي سيرفر بتاعنا). أي حد ماسك الموبايل بتاعك ويقدر يفتح المتصفح يقدر يقراه. لو مش محتاجه، سيبه فاضي.</p>
     <div class="field"><label for="aiKey">المفتاح</label><input id="aiKey" type="password" placeholder="sk-…" autocomplete="off" dir="ltr"></div>
     <div class="field"><label for="aiEndpoint">عنوان الـ API</label><input id="aiEndpoint" dir="ltr" placeholder="https://api.openai.com/v1/chat/completions"></div>
