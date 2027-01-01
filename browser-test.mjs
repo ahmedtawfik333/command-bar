@@ -1,0 +1,166 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+
+const PORT = 8124, CDP = 9224;
+import { execSync } from 'node:child_process';
+try { execSync('rm -rf /tmp/cmdbar-profile'); } catch (e) {}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const log = (...a) => console.log(...a);
+
+const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: process.cwd(), stdio: 'ignore' });
+const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${CDP}`,
+  '--user-data-dir=/tmp/cmdbar-profile', '--window-size=390,844', 'about:blank'], { stdio: 'ignore' });
+
+let ws, id = 0;
+const pending = new Map();
+const errors = [];
+
+async function connect() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${CDP}/json/list`);
+      const targets = await r.json();
+      const page = targets.find(t => t.type === 'page');
+      if (page) {
+        ws = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+        ws.onmessage = (ev) => {
+          const msg = JSON.parse(ev.data);
+          if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+          if (msg.method === 'Runtime.exceptionThrown') errors.push('EXCEPTION: ' + JSON.stringify(msg.params.exceptionDetails.text || msg.params.exceptionDetails));
+          if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push('CONSOLE: ' + msg.params.args.map(a => a.value || a.description).join(' '));
+          if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') errors.push('LOG: ' + msg.params.entry.text);
+        };
+        return;
+      }
+    } catch (e) {}
+    await sleep(250);
+  }
+  throw new Error('chrome did not start');
+}
+function send(method, params = {}) {
+  const mid = ++id;
+  return new Promise((res, rej) => {
+    pending.set(mid, (m) => m.error ? rej(new Error(method + ': ' + JSON.stringify(m.error))) : res(m.result));
+    ws.send(JSON.stringify({ id: mid, method, params }));
+  });
+}
+async function evaluate(expr) {
+  const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error('eval failed: ' + JSON.stringify(r.exceptionDetails));
+  return r.result.value;
+}
+async function shot(path) {
+  const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  fs.writeFileSync(path, Buffer.from(r.data, 'base64'));
+}
+async function waitLoad() {
+  for (let i = 0; i < 60; i++) {
+    try { if (await evaluate('document.readyState') === 'complete') return; } catch (e) {}
+    await sleep(150);
+  }
+}
+
+const results = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); log((ok ? 'PASS ' : 'FAIL ') + name + (detail ? ' :: ' + detail : '')); };
+
+try {
+  await connect();
+  await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/index.html` });
+  await waitLoad(); await sleep(1200);
+
+  check('title is Arabic app title', (await evaluate('document.title')) === 'شريط الأوامر', await evaluate('document.title'));
+  check('dir=rtl', (await evaluate('document.documentElement.dir')) === 'rtl');
+  check('chips rendered', (await evaluate("document.querySelectorAll('.chip').length")) >= 6);
+  check('manifest linked', (await evaluate("!!document.querySelector('link[rel=manifest]')")) === true);
+  check('apple standalone meta', (await evaluate("!!document.querySelector('meta[name=\"apple-mobile-web-app-capable\"]')")) === true);
+  const swReady = await evaluate("navigator.serviceWorker.ready.then(r=>!!r.active)");
+  check('service worker active', swReady === true, String(swReady));
+  check('sw footer text', (await evaluate("document.getElementById('swState').textContent")).includes('أوفلاين'));
+
+  // أوامر عبر المحلل جوه الصفحة
+  const parseChecks = [
+    ['افتح واتساب', 'whatsapp://'],
+    ['اتصل بأنا', 'tel:+201220555994'],
+    ['دور على قهوة قريبة', 'maps://?q='],
+    ['شغل شورتكت اسمه مواعيد', 'shortcuts://run-shortcut?name='],
+    ['افتح https://example.com', 'https://example.com']
+  ];
+  for (const [cmd, expect] of parseChecks) {
+    const r = await evaluate(`JSON.stringify(__cmdbar.parse(${JSON.stringify(cmd)}))`);
+    const o = JSON.parse(r);
+    check('parse: ' + cmd, o.url && o.url.startsWith(expect), o.url || o.detail);
+  }
+  for (const [cmd, expect] of [
+    ['اقرا إيميلاتي', 'shortcuts://run-shortcut?name=Mail%20Inbox'],
+    ['ضيف موعد بكرة ٥ العصر', 'shortcuts://run-shortcut?name=Calendar%20Add&input=text'],
+    ['احفظ ده في درايف', 'shortcuts://run-shortcut?name=Drive%20Save'],
+    ['ابعت إيميل لأحمد بكرة', 'shortcuts://run-shortcut?name=Mail%20Send&input=text']
+  ]) {
+    const o = JSON.parse(await evaluate(`JSON.stringify(__cmdbar.parse(${JSON.stringify(cmd)}))`));
+    check('service: ' + cmd, o.intent === 'service' && o.url && o.url.startsWith(expect), o.url || o.detail);
+  }
+  const aiNoKey = JSON.parse(await evaluate(`JSON.stringify(__cmdbar.parse('اسأل ايه أخبار الذهب'))`));
+  check('ai command parsed', aiNoKey.intent === 'ai' && aiNoKey.prompt.includes('الذهب'), aiNoKey.prompt);
+  check('no secret stored by default', (await evaluate("__cmdbar.state.aiKey")) === '');
+
+  const unknown = JSON.parse(await evaluate(`JSON.stringify(__cmdbar.parse('اقلب الشاشة'))`));
+  check('unknown command is not fake success', unknown.kind === 'no' && !unknown.url, unknown.label);
+
+  // مسار الواجهة الكامل: كتابة في الصندوق + ضغط نفّذ (أمر مش معروف → مافيش تنقل)
+  await evaluate(`(()=>{const i=document.getElementById('cmd');i.value='صوّر الشاشة';document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true}));return 1;})()`);
+  await sleep(400);
+  check('result panel visible', (await evaluate("document.getElementById('result').hidden")) === false);
+  check('result badge honest', (await evaluate("document.getElementById('resultBadge').textContent")) === 'مش متاح', await evaluate("document.getElementById('resultBadge').textContent"));
+  check('history has entry', (await evaluate("document.querySelectorAll('#historyList li').length")) >= 1);
+
+  // إعادة تحميل: التاريخ محفوظ
+  await send('Page.reload'); await waitLoad(); await sleep(900);
+  check('history persisted after reload', (await evaluate("document.querySelectorAll('#historyList li').length")) >= 1);
+
+  await shot('/tmp/cmdbar-home.png');
+
+  // إعدادات: إضافة جهة اتصال
+  await evaluate(`document.getElementById('settingsBtn').click()`);
+  await sleep(300);
+  check('settings opens', (await evaluate("document.getElementById('settingsPanel').hidden")) === false);
+  await evaluate(`(()=>{document.getElementById('contactName').value='تجربة';document.getElementById('contactPhone').value='01099998888';document.getElementById('contactForm').dispatchEvent(new Event('submit',{cancelable:true}));return 1;})()`);
+  await sleep(300);
+  const added = await evaluate(`__cmdbar.state.contacts.map(c=>c.name+':'+c.phone).join(',')`);
+  check('contact added + phone normalized', added.includes('تجربة:+201099998888'), added);
+  check('settings has service fields', (await evaluate("['scMailRead','scMailSend','scCalendarAdd','scDriveSave','aiKey','aiEndpoint','aiModel'].every(id=>!!document.getElementById(id))")) === true);
+  check('api key field is password type', (await evaluate("document.getElementById('aiKey').type")) === 'password');
+  await evaluate(`(()=>{document.getElementById('scMailRead').value='';document.getElementById('scMailRead').dispatchEvent(new Event('input'));return 1;})()`);
+  const disabled = JSON.parse(await evaluate(`JSON.stringify(__cmdbar.parse('اقرا إيميلاتي'))`));
+  check('disabled service explains itself', disabled.kind === 'warn' && /مقفول/.test(disabled.detail), disabled.detail.slice(0, 40));
+  await evaluate(`(()=>{document.getElementById('scMailRead').value='Mail Inbox';document.getElementById('scMailRead').dispatchEvent(new Event('input'));return 1;})()`);
+  await shot('/tmp/cmdbar-settings.png');
+  await evaluate(`document.getElementById('closeSettings').click()`);
+
+  // سؤال AI بدون مفتاح: لازم يقول الحقيقة
+  await evaluate(`(()=>{const i=document.getElementById('cmd');i.value='اسأل ايه أخبار الذهب';document.getElementById('cmdForm').dispatchEvent(new Event('submit',{cancelable:true}));return 1;})()`);
+  await sleep(500);
+  check('ai without key asks for one', (await evaluate("document.getElementById('resultTitle').textContent")) === 'محتاج مفتاح API', await evaluate("document.getElementById('resultTitle').textContent"));
+
+  // أوفلاين: SW يخدم الصفحة من الكاش
+  await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/index.html` });
+  await sleep(2500);
+  const offlineTitle = await evaluate('document.title');
+  const offlineChips = await evaluate("document.querySelectorAll('.chip').length");
+  check('offline: page loads from cache', offlineTitle === 'شريط الأوامر' && offlineChips >= 6, `title=${offlineTitle} chips=${offlineChips}`);
+  await shot('/tmp/cmdbar-offline.png');
+  await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+
+  check('no console errors', errors.length === 0, errors.join(' | ').slice(0, 400));
+} catch (e) {
+  check('test run completed', false, e.message);
+} finally {
+  const failed = results.filter(r => !r.ok).length;
+  log(`\n${results.length - failed} passed, ${failed} failed`);
+  try { ws && ws.close(); } catch (e) {}
+  chrome.kill('SIGKILL'); server.kill('SIGKILL');
+  process.exit(failed ? 1 : 0);
+}
