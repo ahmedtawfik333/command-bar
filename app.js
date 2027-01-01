@@ -3,14 +3,20 @@
   'use strict';
   var P = window.CmdParser;
   var KEY = 'cmdbar.v1';
-  var state = load();
 
-  function load() {
-    var d = {
-      contacts: [{ name: 'أنا', phone: '+201220555994' }], shortcuts: [], history: [],
+  function defaults() {
+    return {
+      contacts: [{ name: 'أنا', phone: '+201220555994' }],
+      shortcuts: [],
+      history: [],
       serviceShortcuts: { mailRead: 'Mail Inbox', mailSend: 'Mail Send', calendarAdd: 'Calendar Add', driveSave: 'Drive Save' },
+      voiceShortcut: 'Dictate to Command Bar',
       aiKey: '', aiEndpoint: 'https://api.openai.com/v1/chat/completions', aiModel: 'gpt-4o-mini'
     };
+  }
+
+  function load() {
+    var d = defaults();
     try {
       var raw = localStorage.getItem(KEY);
       if (!raw) return d;
@@ -20,38 +26,72 @@
         shortcuts: Array.isArray(s.shortcuts) ? s.shortcuts : [],
         history: Array.isArray(s.history) ? s.history : [],
         serviceShortcuts: (s.serviceShortcuts && typeof s.serviceShortcuts === 'object') ? s.serviceShortcuts : d.serviceShortcuts,
+        voiceShortcut: typeof s.voiceShortcut === 'string' && s.voiceShortcut ? s.voiceShortcut : d.voiceShortcut,
         aiKey: typeof s.aiKey === 'string' ? s.aiKey : '',
         aiEndpoint: s.aiEndpoint || d.aiEndpoint,
         aiModel: s.aiModel || d.aiModel
       };
     } catch (e) { return d; }
   }
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-  }
+
+  var state = load();
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
   var $ = function (id) { return document.getElementById(id); };
   var form = $('cmdForm'), input = $('cmd'), result = $('result'),
       badge = $('resultBadge'), title = $('resultTitle'), body = $('resultBody'),
-      retryBtn = $('retryBtn'), copyBtn = $('copyBtn');
+      retryBtn = $('retryBtn'), copyBtn = $('copyBtn'), micBtn = $('micBtn'),
+      micLabel = $('micLabel'), voiceHint = $('voiceHint');
 
-  var CHIPS = ['افتح واتساب', 'افتح إنستجرام', 'دور على قهوة قريبة', 'افتح الخرايط',
-               'شغل شورتكت اسمه مواعيد', 'اقرا إيميلاتي', 'ضيف موعد بكرة ٥ العصر', 'احفظ ده في درايف',
-               'ابعت واتساب', 'اسأل ايه أخبار الذهب النهاردة', 'افتح github.com'];
+  var last = null;
 
-  function renderChips() {
-    var box = $('chips');
+  /* ---------- شبكة التطبيقات ---------- */
+  var GRID = [
+    { id: 'whatsapp', cap: 'واتساب', color: '#25D366',
+      svg: '<path d="M4.5 5.6h15v10.2H9.6L4.5 19.4z"/>' },
+    { id: 'instagram', cap: 'إنستجرام', color: '#E1306C',
+      svg: '<rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.6"/><circle cx="16.6" cy="7.4" r="1" fill="currentColor" stroke="none"/>' },
+    { id: 'facebook', cap: 'فيسبوك', color: '#1877F2',
+      svg: '<path d="M13.8 20.5v-7h2.4l.4-2.9h-2.8V8.7c0-.8.2-1.4 1.5-1.4h1.5V4.7c-.3 0-1.2-.1-2.2-.1-2.2 0-3.6 1.3-3.6 3.8v2.2H8.6v2.9H11v7z" fill="currentColor" stroke="none"/>' },
+    { id: 'youtube', cap: 'يوتيوب', color: '#FF4D4D',
+      svg: '<rect x="3.2" y="6" width="17.6" height="12" rx="3.6"/><path d="M10.4 9.4l4.8 2.6-4.8 2.6z" fill="currentColor" stroke="none"/>' },
+    { id: 'maps', cap: 'الخرايط', color: '#34A853',
+      svg: '<path d="M12 20.5s5.6-5 5.6-9.4A5.6 5.6 0 0 0 6.4 11c0 4.5 5.6 9.5 5.6 9.5z"/><circle cx="12" cy="10.8" r="2.1"/>' },
+    { id: 'phone', cap: 'التليفون', color: '#34C759',
+      svg: '<path d="M6.6 4.6h3l1.4 3.8-1.9 1.4a11 11 0 0 0 4.6 4.6l1.4-1.9 3.8 1.4v3a1.7 1.7 0 0 1-1.9 1.7C10.6 18.2 5.8 13.4 4.9 6.5a1.7 1.7 0 0 1 1.7-1.9z"/>' },
+    { id: 'gmail', cap: 'جيميل', color: '#EA4335',
+      svg: '<rect x="3.2" y="5.6" width="17.6" height="12.8" rx="2.6"/><path d="M4.2 7.4l7.8 5.4 7.8-5.4"/>' },
+    { id: 'drive', cap: 'درايف', color: '#4285F4',
+      svg: '<path d="M3.4 7.2h6.2l2 2.2h9v9.2H3.4z"/>' },
+    { id: 'calendar', cap: 'التقويم', color: '#FF5A5F',
+      svg: '<rect x="3.6" y="5.4" width="16.8" height="15" rx="2.6"/><path d="M8.2 3.4v3.6M15.8 3.4v3.6M3.6 10.2h16.8"/>' },
+    { id: 'thndr', cap: 'ثندر', color: '#00C48C',
+      svg: '<path d="M4 17.6l4.8-5.6 3.6 2.8L19.6 7"/><path d="M15.4 7h4.2v4.2"/>' }
+  ];
+
+  function renderGrid() {
+    var box = $('appsGrid');
     box.innerHTML = '';
-    CHIPS.forEach(function (c) {
+    GRID.forEach(function (g) {
+      if (!P.APPS.some(function (a) { return a.id === g.id; })) return;
       var b = document.createElement('button');
-      b.type = 'button'; b.className = 'chip'; b.textContent = c;
-      b.addEventListener('click', function () { input.value = c; input.focus(); });
+      b.type = 'button'; b.className = 'app-tile';
+      b.setAttribute('aria-label', 'افتح ' + g.cap);
+      var gl = document.createElement('span');
+      gl.className = 'glyph';
+      gl.style.color = g.color;
+      gl.style.background = 'linear-gradient(160deg, ' + g.color + '22, ' + g.color + '0d)';
+      gl.style.borderColor = g.color + '38';
+      gl.innerHTML = '<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + g.svg + '</svg>';
+      var cap = document.createElement('span'); cap.className = 'cap'; cap.textContent = g.cap;
+      b.appendChild(gl); b.appendChild(cap);
+      b.addEventListener('click', function () { run('افتح ' + g.cap); });
       box.appendChild(b);
     });
   }
 
-  var last = null;
-
+  /* ---------- نتيجة ---------- */
   function showResult(r, opts) {
     opts = opts || {};
     result.hidden = false;
@@ -62,8 +102,6 @@
     last = r;
     retryBtn.hidden = !r.url;
     copyBtn.hidden = !r.url;
-
-    // زر فتح على الويب لو اللينك المباشر ما اشتغلش
     var old = $('webFallback');
     if (old) old.remove();
     if (r.fallbackUrl && !opts.noFallback) {
@@ -75,22 +113,26 @@
     }
   }
 
+  function parseNow(text) {
+    return P.parse(text, {
+      contacts: state.contacts, shortcuts: state.shortcuts,
+      serviceShortcuts: state.serviceShortcuts
+    });
+  }
+
   function run(text) {
-    var r = P.parse(text, { contacts: state.contacts, shortcuts: state.shortcuts, serviceShortcuts: state.serviceShortcuts });
+    var r = parseNow(text);
     if (r.intent === 'empty') { showResult(r, { noFallback: true }); return; }
     if (r.intent === 'ai') { addHistory(text, r); handleAi(r); return; }
     showResult(r);
     addHistory(text, r);
-    if (r.url) {
-      try { window.location.href = r.url; } catch (e) {}
-    }
+    if (r.url) { try { window.location.href = r.url; } catch (e) {} }
   }
 
-  /* ---------- سؤال للذكاء الاصطناعي بمفتاح المستخدم ---------- */
   function handleAi(r) {
     if (!state.aiKey) {
       showResult({ kind: 'warn', label: 'محتاج مفتاح API',
-        detail: 'السؤال للذكاء الاصطناعي محتاج مفتاح تحطه بنفسك في الإعدادات ⚙️، وبيتخزن على الجهاز بس. من غير مفتاح، اقدر أفتح لك تطبيق أو أشغل Shortcut، بس مش هقدر أسأل موديل.' });
+        detail: 'السؤال للذكاء الاصطناعي محتاج مفتاح تحطه بنفسك في الإعدادات، وبيتخزن على الجهاز بس. من غير مفتاح، اقدر أفتح لك تطبيق أو أشغل Shortcut، بس مش هقدر أسأل موديل.' });
       return;
     }
     showResult({ kind: 'ok', label: 'بيسأل…', detail: 'لحظة واحدة…' });
@@ -116,6 +158,7 @@
     });
   }
 
+  /* ---------- التاريخ ---------- */
   function addHistory(text, r) {
     state.history.unshift({ cmd: text, ok: r.kind === 'ok', ts: Date.now() });
     state.history = state.history.slice(0, 20);
@@ -129,20 +172,117 @@
     list.innerHTML = '';
     state.history.forEach(function (h) {
       var li = document.createElement('li');
+      var mark = document.createElement('span');
+      mark.className = 'h-mark ' + (h.ok ? 'h-ok' : 'h-no');
+      mark.textContent = h.ok ? '✓' : '!';
       var btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'h-cmd'; btn.textContent = h.cmd;
       btn.addEventListener('click', function () { input.value = h.cmd; input.focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-      var mark = document.createElement('span');
-      mark.className = h.ok ? 'h-ok' : 'h-no';
-      mark.textContent = h.ok ? '✓' : '!';
       var time = document.createElement('span');
       time.className = 'h-time';
       time.textContent = new Date(h.ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-      li.appendChild(btn); li.appendChild(mark); li.appendChild(time);
+      li.appendChild(mark); li.appendChild(btn); li.appendChild(time);
       list.appendChild(li);
     });
   }
 
+  /* ---------- الصوت ---------- */
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  var rec = null;
+
+  function voiceMode() { return SR ? 'in-page' : 'shortcut'; }
+
+  function setMicLive(on) {
+    micBtn.classList.toggle('live', !!on);
+    micLabel.textContent = on ? 'بسمع…' : 'صوت';
+  }
+
+  function startInPage() {
+    try {
+      rec = new SR();
+      rec.lang = 'ar-EG';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+      var finalText = '';
+      rec.onstart = function () { setMicLive(true); };
+      rec.onresult = function (e) {
+        var t = '';
+        for (var i = e.resultIndex; i < e.results.length; i++) {
+          t += e.results[i][0].transcript;
+          if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+        }
+        input.value = t.trim();
+      };
+      rec.onerror = function (e) {
+        setMicLive(false);
+        var why = (e && e.error) ? e.error : 'unknown';
+        showResult({ kind: 'warn', label: 'الميكروفون مش متاح جوه الصفحة',
+          detail: 'سفاري رفض التسجيل (' + why + '). الطريق اللي بيشتغل دايمًا: شورتكت «' + state.voiceShortcut + '» بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.\nهيتم تشغيله دلوقتي.' });
+        setTimeout(runVoiceShortcut, 900);
+      };
+      rec.onend = function () {
+        setMicLive(false);
+        var t = (input.value || '').trim();
+        if (t) run(t);
+      };
+      rec.start();
+      return true;
+    } catch (err) {
+      setMicLive(false);
+      return false;
+    }
+  }
+
+  function runVoiceShortcut() {
+    var name = state.voiceShortcut || 'Dictate to Command Bar';
+    showResult({
+      intent: 'voice', kind: 'ok', label: 'الديكتيشن',
+      url: 'shortcuts://run-shortcut?name=' + encodeURIComponent(name),
+      detail: 'هيتم تشغيل Shortcut «' + name + '»: بيدوّن كلامك ويرجع يفتح التطبيق بالأمر جاهز — تدوس «نفّذ» بس.'
+    });
+    addHistory('🎤 ' + name, { kind: 'ok' });
+    window.location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(name);
+  }
+
+  function onMic() {
+    if (SR) {
+      if (!startInPage()) runVoiceShortcut();
+    } else {
+      runVoiceShortcut();
+    }
+  }
+
+  function renderVoiceHint() {
+    if (voiceMode() === 'in-page') {
+      voiceHint.hidden = true;
+      micBtn.setAttribute('aria-label', 'أمر بالصوت');
+      return;
+    }
+    voiceHint.hidden = false;
+    voiceHint.innerHTML = 'المتصفح ده مش بيدعم التسجيل جوه الصفحة، فزر <b>صوت</b> بيشغّل Shortcut اسمه <b>' +
+      (state.voiceShortcut || 'Dictate to Command Bar') + '</b> بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.';
+  }
+
+  /* ---------- أمر جاي من الشورتكت (؟cmd=) ---------- */
+  function intake() {
+    var q = '';
+    try {
+      var p = new URLSearchParams(window.location.search);
+      q = p.get('cmd') || p.get('q') || '';
+      if (!q && window.location.hash.indexOf('#cmd=') === 0) {
+        q = decodeURIComponent(window.location.hash.slice(5));
+      }
+    } catch (e) {}
+    if (!q) return;
+    input.value = q;
+    var r = parseNow(q);
+    showResult({ kind: r.kind === 'no' ? 'warn' : 'ok', label: 'أمر جاي من الصوت',
+      detail: '«' + q + '»\nدوس «نفّذ» وهو يتم.' + (r.kind === 'ok' && r.label ? '\nهيعمل: ' + r.label : '') });
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}
+  }
+
+  /* ---------- أحداث ---------- */
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var text = input.value.trim();
@@ -150,15 +290,21 @@
     run(text);
   });
   input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit')); }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event('submit'));
+    }
   });
+  micBtn.addEventListener('click', onMic);
   retryBtn.addEventListener('click', function () { if (last && last.url) window.location.href = last.url; });
   copyBtn.addEventListener('click', function () {
     if (!last || !last.url) return;
-    navigator.clipboard && navigator.clipboard.writeText(last.url).then(function () {
-      copyBtn.textContent = 'اتنسخ ✓';
-      setTimeout(function () { copyBtn.textContent = 'انسخ الرابط'; }, 1500);
-    }).catch(function () {});
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(last.url).then(function () {
+        copyBtn.textContent = 'اتنسخ ✓';
+        setTimeout(function () { copyBtn.textContent = 'انسخ الرابط'; }, 1500);
+      }).catch(function () {});
+    }
   });
   $('clearHistory').addEventListener('click', function () {
     state.history = []; save(); renderHistory();
@@ -184,9 +330,7 @@
       var del = document.createElement('button');
       del.type = 'button'; del.className = 'del'; del.textContent = '✕';
       del.setAttribute('aria-label', 'حذف ' + c.name);
-      del.addEventListener('click', function () {
-        state.contacts.splice(i, 1); save(); renderContacts();
-      });
+      del.addEventListener('click', function () { state.contacts.splice(i, 1); save(); renderContacts(); });
       li.appendChild(who); li.appendChild(del); ul.appendChild(li);
     });
   }
@@ -229,6 +373,11 @@
       el.value = state.serviceShortcuts[f[1]] === undefined ? '' : state.serviceShortcuts[f[1]];
       el.addEventListener('input', function () { state.serviceShortcuts[f[1]] = el.value.trim(); save(); });
     });
+    $('voiceShortcut').value = state.voiceShortcut;
+    $('voiceShortcut').addEventListener('input', function () {
+      state.voiceShortcut = $('voiceShortcut').value.trim() || 'Dictate to Command Bar';
+      save(); renderVoiceHint();
+    });
     $('aiKey').value = state.aiKey;
     $('aiEndpoint').value = state.aiEndpoint;
     $('aiModel').value = state.aiModel;
@@ -258,16 +407,21 @@
 
   /* ---------- أوفلاين ---------- */
   function sw() {
-    var dot = $('swState');
-    if (!('serviceWorker' in navigator)) { dot.textContent = 'أوفلاين غير متاح'; return; }
+    var pill = $('swState');
+    if (!('serviceWorker' in navigator)) { pill.textContent = 'أوفلاين غير متاح'; pill.classList.add('off'); return; }
     navigator.serviceWorker.register('sw.js').then(function () {
-      dot.textContent = 'جاهز أوفلاين';
-    }).catch(function () { dot.textContent = 'أوفلاين غير متاح'; });
+      pill.textContent = 'جاهز أوفلاين';
+    }).catch(function () {
+      pill.textContent = 'أوفلاين غير متاح'; pill.classList.add('off');
+    });
   }
 
   /* خطاف اختبار (ما بيأثرش على الاستخدام العادي) */
-  window.__cmdbar = { parse: function (t) { return P.parse(t, { contacts: state.contacts, shortcuts: state.shortcuts, serviceShortcuts: state.serviceShortcuts }); }, state: state, showResult: showResult };
+  window.__cmdbar = {
+    parse: parseNow, state: state, showResult: showResult,
+    voice: { mode: voiceMode, available: function () { return !!SR; }, shortcutName: function () { return state.voiceShortcut; } }
+  };
 
   bindSettingsFields();
-  renderChips(); renderHistory(); sw();
+  renderGrid(); renderHistory(); renderVoiceHint(); sw(); intake();
 })();
