@@ -188,80 +188,182 @@
 
   /* ---------- الصوت ---------- */
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-  var rec = null;
+  var rec = null, listening = false, cancelled = false, recTimer = null;
+  var forcedStandalone = null, lastReason = '', lastRoute = '';
 
-  function voiceMode() { return SR ? 'in-page' : 'shortcut'; }
-
-  function setMicLive(on) {
-    micBtn.classList.toggle('live', !!on);
-    micLabel.textContent = on ? 'بسمع…' : 'صوت';
+  function isStandalone() {
+    if (forcedStandalone !== null) return forcedStandalone;
+    if (window.navigator.standalone === true) return true;
+    try {
+      return !!(window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches));
+    } catch (e) { return false; }
   }
 
-  function startInPage() {
-    try {
-      rec = new SR();
-      rec.lang = 'ar-EG';
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.maxAlternatives = 1;
-      var finalText = '';
-      rec.onstart = function () { setMicLive(true); };
-      rec.onresult = function (e) {
-        var t = '';
-        for (var i = e.resultIndex; i < e.results.length; i++) {
-          t += e.results[i][0].transcript;
-          if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
-        }
-        input.value = t.trim();
-      };
-      rec.onerror = function (e) {
-        setMicLive(false);
-        var why = (e && e.error) ? e.error : 'unknown';
-        showResult({ kind: 'warn', label: 'الميكروفون مش متاح جوه الصفحة',
-          detail: 'سفاري رفض التسجيل (' + why + '). الطريق اللي بيشتغل دايمًا: شورتكت «' + state.voiceShortcut + '» بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.\nهيتم تشغيله دلوقتي.' });
-        setTimeout(runVoiceShortcut, 900);
-      };
-      rec.onend = function () {
-        setMicLive(false);
-        var t = (input.value || '').trim();
-        if (t) run(t);
-      };
-      rec.start();
-      return true;
-    } catch (err) {
+  function setMicLive(on) {
+    listening = !!on;
+    micBtn.classList.toggle('live', !!on);
+    micLabel.textContent = on ? 'بسمع…' : 'صوت';
+    micBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function status(text) {
+    if (!text) { voiceHint.hidden = true; return; }
+    voiceHint.hidden = false;
+    voiceHint.textContent = text;
+  }
+
+  function stopRec() {
+    if (recTimer) { clearTimeout(recTimer); recTimer = null; }
+    try { if (rec) rec.stop(); } catch (e) {}
+    rec = null;
+    setMicLive(false);
+  }
+
+  function requestMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve('skip');
+    return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      return 'ok';
+    });
+  }
+
+  var REASONS = {
+    standalone: 'التطبيق مفتوح من الشاشة الرئيسية. آبل ما بتديش صلاحية الميكروفون لتطبيق ويب مثبّت على الشاشة الرئيسية في معظم إصدارات iOS، فالتسجيل جوه الصفحة بيرجع فاضي من غير ما يسألك.',
+    nosupport: 'المتصفح ده مش بيدعم التسجيل جوه الصفحة (SpeechRecognition). سفاري على الآيفون بيدعمه في بعض الإصدارات بس.',
+    denied: 'رفضت إذن الميكروفون، أو iOS ما عرضش طلب الإذن. من غير إذن مفيش تسجيل جوه الصفحة.',
+    capture: 'مش لاقي ميكروفون متاح للتطبيق ده.',
+    'no-speech': 'ماسمعتش كلام. جرّب تاني واتكلم بعد ما الزر يبقى أحمر.',
+    'service-not-allowed': 'سفاري مش بيسمح بخدمة التعرف على الكلام هنا (غالبًا محتاجة إنترنت أو مش متاحة في المنطقة).',
+    network: 'خدمة التعرف على الكلام مش واصلة (مشكلة شبكة).',
+    'audio-capture': 'الميكروفون مش متاح.',
+    unknown: 'حصل خطأ في التسجيل.'
+  };
+
+  function fail(reason, extra) {
+    lastReason = reason;
+    stopRec();
+    status('');
+    var why = REASONS[reason] || REASONS.unknown;
+    var card = document.createElement('div');
+    card.className = 'voice-fallback';
+    card.innerHTML = '<div class="vf-title">' + (extra && extra.title ? extra.title : 'الصوت جوه الصفحة مش شغال') + '</div>' +
+      '<div class="vf-body"></div>' +
+      '<div class="vf-actions"><button type="button" class="run vf-go">شغّل شورتكت الديكتيشن</button>' +
+      '<button type="button" class="ghost vf-cancel">إلغاء</button></div>' +
+      '<div class="vf-note">هيشتغل لوحده كمان <b class="vf-count">3</b> ثواني…</div>';
+    card.querySelector('.vf-body').textContent = why + '\n' +
+      'الطريق اللي بيشتغل دايمًا: Shortcut «' + (state.voiceShortcut || 'Dictate to Command Bar') + '» بيدوّن كلامك ويرجع يفتح التطبيق بالأمر — وبينفّذ على طول.';
+
+    showResult({ kind: 'warn', label: 'الطريق البديل للصوت', detail: '' });
+    result.querySelector('.result-actions').innerHTML = '';
+    result.appendChild(card);
+
+    var countEl = card.querySelector('.vf-count');
+    var left = 3;
+    cancelled = false;
+    var tick = setInterval(function () {
+      left -= 1;
+      if (countEl) countEl.textContent = String(Math.max(0, left));
+      if (left <= 0) { clearInterval(tick); if (!cancelled) runVoiceShortcut(); }
+    }, 1000);
+
+    card.querySelector('.vf-go').addEventListener('click', function () { clearInterval(tick); runVoiceShortcut(); });
+    card.querySelector('.vf-cancel').addEventListener('click', function () {
+      clearInterval(tick); cancelled = true; card.remove();
+      showResult({ kind: 'warn', label: 'اتلغى', detail: 'اكتب أمرك في الصندوق، أو استخدم ميكروفون الكيبورد في الآيفون — بيدوّن جوه الصندوق على طول.' });
+    });
+  }
+
+  function startSR() {
+    try { rec = new SR(); } catch (e) { return fail('nosupport'); }
+    rec.lang = 'ar-EG';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    var got = false, errored = false;
+
+    rec.onstart = function () { setMicLive(true); status('بسمع… اتكلم دلوقتي'); };
+
+    rec.onresult = function (e) {
+      got = true;
+      var t = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) t += e.results[i][0].transcript;
+      t = t.trim();
+      input.value = t;
+      status('بسمع… ' + t);
+    };
+
+    rec.onerror = function (e) {
+      errored = true;
+      var code = (e && e.error) ? e.error : 'unknown';
+      if (code === 'aborted') { setMicLive(false); return; }
+      fail(code === 'not-allowed' ? 'denied' : code);
+    };
+
+    rec.onend = function () {
       setMicLive(false);
-      return false;
-    }
+      if (errored) return;
+      var t = (input.value || '').trim();
+      if (got && t) { status(''); run(t); return; }   // ينفّذ على طول من غير ما يدوس حاجة
+      if (!got) fail('no-speech');
+    };
+
+    try { rec.start(); } catch (e) { return fail('nosupport'); }
+    recTimer = setTimeout(function () {
+      if (listening) { try { rec.stop(); } catch (e) {} }
+    }, 9000);
+  }
+
+  function startVoice() {
+    lastRoute = '';
+    if (isStandalone()) { lastRoute = 'standalone'; return fail('standalone'); }
+    if (!SR) { lastRoute = 'nosupport'; return fail('nosupport'); }
+    setMicLive(true);
+    status('بفتح الميكروفون…');
+    requestMic().then(function () {
+      lastRoute = 'in-page';
+      startSR();
+    }).catch(function (err) {
+      var n = err && err.name ? err.name : '';
+      lastRoute = 'denied';
+      fail(n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : 'capture');
+    });
   }
 
   function runVoiceShortcut() {
     var name = state.voiceShortcut || 'Dictate to Command Bar';
+    lastRoute = 'shortcut';
     showResult({
-      intent: 'voice', kind: 'ok', label: 'الديكتيشن',
+      kind: 'ok', label: 'الديكتيشن',
       url: 'shortcuts://run-shortcut?name=' + encodeURIComponent(name),
-      detail: 'هيتم تشغيل Shortcut «' + name + '»: بيدوّن كلامك ويرجع يفتح التطبيق بالأمر جاهز — تدوس «نفّذ» بس.'
+      detail: 'هيتم تشغيل Shortcut «' + name + '»: بيدوّن كلامك ويرجع يفتح التطبيق بالأمر — والتطبيق بينفّذه على طول من غير ما تدوس حاجة.'
     });
     addHistory('🎤 ' + name, { kind: 'ok' });
     window.location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(name);
   }
 
   function onMic() {
-    if (SR) {
-      if (!startInPage()) runVoiceShortcut();
-    } else {
-      runVoiceShortcut();
-    }
+    if (listening) { stopRec(); status('اتوقف التسجيل. اكتب أو جرّب تاني.'); return; }
+    startVoice();
   }
 
   function renderVoiceHint() {
-    if (voiceMode() === 'in-page') {
-      voiceHint.hidden = true;
-      micBtn.setAttribute('aria-label', 'أمر بالصوت');
+    var name = state.voiceShortcut || 'Dictate to Command Bar';
+    var slot = $('vhShortcut');
+    if (slot) slot.textContent = name;
+    micBtn.setAttribute('aria-label', 'أمر بالصوت');
+    if (isStandalone()) {
+      voiceHint.hidden = false;
+      voiceHint.innerHTML = 'التطبيق مفتوح من الشاشة الرئيسية، وصلاحية الميكروفون جوه الصفحة مش مضمونة على iOS — فزر <b>صوت</b> بيشغّل Shortcut <b>' + name + '</b> وبينفّذ الأمر لوحده.';
       return;
     }
-    voiceHint.hidden = false;
-    voiceHint.innerHTML = 'المتصفح ده مش بيدعم التسجيل جوه الصفحة، فزر <b>صوت</b> بيشغّل Shortcut اسمه <b>' +
-      (state.voiceShortcut || 'Dictate to Command Bar') + '</b> بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.';
+    if (!SR) {
+      voiceHint.hidden = false;
+      voiceHint.innerHTML = 'المتصفح ده مش بيدعم التسجيل جوه الصفحة، فزر <b>صوت</b> بيشغّل Shortcut <b>' + name + '</b> وبينفّذ الأمر لوحده.';
+      return;
+    }
+    voiceHint.hidden = true;
   }
 
   /* ---------- أمر جاي من الشورتكت (؟cmd=) ---------- */
@@ -276,10 +378,10 @@
     } catch (e) {}
     if (!q) return;
     input.value = q;
-    var r = parseNow(q);
-    showResult({ kind: r.kind === 'no' ? 'warn' : 'ok', label: 'أمر جاي من الصوت',
-      detail: '«' + q + '»\nدوس «نفّذ» وهو يتم.' + (r.kind === 'ok' && r.label ? '\nهيعمل: ' + r.label : '') });
     try { window.history.replaceState(null, '', window.location.pathname); } catch (e) {}
+    var r = parseNow(q);
+    showResult({ kind: 'ok', label: 'بينفّذ الأمر الصوتي', detail: '«' + q + '»' + (r.label ? '\n' + r.label : '') });
+    setTimeout(function () { run(q); }, 350);
   }
 
   /* ---------- أحداث ---------- */
@@ -419,7 +521,16 @@
   /* خطاف اختبار (ما بيأثرش على الاستخدام العادي) */
   window.__cmdbar = {
     parse: parseNow, state: state, showResult: showResult,
-    voice: { mode: voiceMode, available: function () { return !!SR; }, shortcutName: function () { return state.voiceShortcut; } }
+    voice: {
+      available: function () { return !!SR; },
+      standalone: isStandalone,
+      listening: function () { return listening; },
+      reason: function () { return lastReason; },
+      route: function () { return lastRoute; },
+      shortcutName: function () { return state.voiceShortcut; },
+      forceStandalone: function (v) { forcedStandalone = v; },
+      start: function () { onMic(); }
+    }
   };
 
   bindSettingsFields();
