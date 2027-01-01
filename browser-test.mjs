@@ -244,7 +244,7 @@ try {
     await evaluate("document.getElementById('micBtn').click()");
     await sleep(250);
     check('voice: shows listening state', (await evaluate("document.getElementById('micBtn').classList.contains('live')")) === true);
-    check('voice: asks for mic permission first', (await evaluate('window.__micAsked')) === true);
+    check('voice: no getUserMedia pre-check (keeps the tap gesture)', (await evaluate('window.__micAsked')) === false);
     await sleep(900);
     check('voice: transcript lands in the box', (await evaluate("document.getElementById('cmd').value")) === 'نظف الذاكرة', await evaluate("document.getElementById('cmd').value"));
     check('voice: runs the command with no tap', (await evaluate("document.getElementById('resultTitle').textContent")) === 'مش قادر أعمل ده', await evaluate("document.getElementById('resultTitle').textContent"));
@@ -252,52 +252,75 @@ try {
     check('voice: history logged the spoken command', (await evaluate("__cmdbar.state.history[0].cmd")) === 'نظف الذاكرة', await evaluate("__cmdbar.state.history[0].cmd"));
   });
 
-  // 2) إذن الميكروفون مرفوض → كارت واضح، ومفيش تشغيل لشورتكت مش مسطّب
+  const btnText = `Array.from(document.querySelectorAll('.voice-fallback .vf-actions button')).map(b=>b.textContent.trim())`;
+
+  // 2) إذن مرفوض: يتعامل من غير getUserMedia، والكارت بيقدّم «جرّب تاني» والكيبورد، والشورتكت آخر خيار
   await withScript(`
+    window.__micAsked = false;
     navigator.mediaDevices = navigator.mediaDevices || {};
-    navigator.mediaDevices.getUserMedia = function(){ var e = new Error('denied'); e.name='NotAllowedError'; return Promise.reject(e); };
-    window.SpeechRecognition = function(){}; window.webkitSpeechRecognition = window.SpeechRecognition;
+    navigator.mediaDevices.getUserMedia = function(){ window.__micAsked = true; return Promise.reject(new Error('x')); };
+    class DenySR {
+      constructor(){}
+      start(){ var self=this; setTimeout(function(){ if(self.onerror) self.onerror({ error:'not-allowed' }); if(self.onend) self.onend(); }, 120); }
+      stop(){ if(this.onend) this.onend(); }
+    }
+    window.SpeechRecognition = DenySR; window.webkitSpeechRecognition = DenySR;
   `, async () => {
     await evaluate("document.getElementById('micBtn').click()");
-    await sleep(500);
+    await sleep(600);
     check('voice: permission denial is named', (await evaluate('__cmdbar.voice.reason()')) === 'denied', await evaluate('__cmdbar.voice.reason()'));
+    check('voice: starts recognition inside the tap (no getUserMedia await)', (await evaluate('window.__micAsked')) === false);
     check('voice: fallback card appears', (await evaluate("!!document.querySelector('.voice-fallback')")) === true);
-    check('voice: card explains the shortcut is missing', (await evaluate("document.querySelector('.vf-body').textContent")).includes('مش متسطّب'), await evaluate("document.querySelector('.vf-body').textContent").then ? '' : '');
-    check('voice: keyboard mic offered', (await evaluate("!!document.querySelector('.vf-kb')")) === true);
+    const btns = await evaluate(btnText);
+    check('voice: retry offered first', btns[0] === 'جرّب تاني', btns.join(' | '));
+    check('voice: keyboard mic second', btns[1] === 'ميكروفون الكيبورد', btns.join(' | '));
+    check('voice: shortcut is last, not pushed', btns[2] === 'تثبيت الشورتكت', btns.join(' | '));
     check('voice: nothing auto-launches', (await evaluate('__cmdbar.voice.route()')) !== 'shortcut', await evaluate('__cmdbar.voice.route()'));
-    // تثبيت الشورتكت: من غير رابط → مفيش زرار import، وبتظهر الخطوات
-    await evaluate("document.querySelector('.vf-install').click()");
+    // جرّب تاني → يحاول تاني جوه الصفحة
+    await evaluate("Array.from(document.querySelectorAll('.voice-fallback .vf-actions button')).find(b=>b.textContent.trim()==='جرّب تاني').click()");
+    await sleep(400);
+    check('voice: retry tries in-page again', (await evaluate('__cmdbar.voice.route()')) === 'in-page', await evaluate('__cmdbar.voice.route()'));
+    await sleep(400);
+    // ميكروفون الكيبورد
+    await sleep(700);
+    await evaluate("(Array.from(document.querySelectorAll('.voice-fallback .vf-actions button')).find(b=>b.textContent.trim()==='ميكروفون الكيبورد')||{click:function(){}}).click()");
+    await sleep(250);
+    check('keyboard mic: card names the route', (await evaluate("document.getElementById('resultTitle').textContent")) === 'ميكروفون الكيبورد', await evaluate("document.getElementById('resultTitle').textContent"));
+    check('keyboard mic: focuses the box', (await evaluate("document.activeElement && document.activeElement.id")) === 'cmd');
+    // تثبيت الشورتكت من غير رابط
+    await evaluate("(Array.from(document.querySelectorAll('.voice-fallback .vf-actions button')).find(b=>b.textContent.trim()==='تثبيت الشورتكت')||{click:function(){}}).click()");
     await sleep(300);
     check('install: sheet opens with the steps', (await evaluate('__cmdbar.voice.sheetOpen()')) === true);
     check('install: no import link without a URL', (await evaluate("document.getElementById('installLinkBox').hidden")) === true);
     check('install: steps listed', (await evaluate("document.querySelectorAll('.steps li').length")) === 5, String(await evaluate("document.querySelectorAll('.steps li').length")));
-    // ميكروفون الكيبورد
-    await evaluate("document.getElementById('focusMicBtn').click()");
-    await sleep(250);
-    check('keyboard mic: card names the route', (await evaluate("document.getElementById('resultTitle').textContent")) === 'ميكروفون الكيبورد', await evaluate("document.getElementById('resultTitle').textContent"));
-    check('keyboard mic: focuses the box', (await evaluate("document.activeElement && document.activeElement.id")) === 'cmd', await evaluate("document.activeElement && document.activeElement.id"));
+    await evaluate("document.getElementById('closeShortcutSheet').click()");
   });
 
   // 3) مفيش دعم للتسجيل
   await withScript(`
     delete window.SpeechRecognition; delete window.webkitSpeechRecognition;
-    navigator.mediaDevices = navigator.mediaDevices || {};
-    navigator.mediaDevices.getUserMedia = function(){ return Promise.resolve({getTracks:function(){return [];}}); };
   `, async () => {
     check('voice: no-support detected', (await evaluate('__cmdbar.voice.available()')) === false);
     await evaluate("document.getElementById('micBtn').click()");
     await sleep(400);
     check('voice: no-support fallback', (await evaluate('__cmdbar.voice.reason()')) === 'nosupport', await evaluate('__cmdbar.voice.reason()'));
-    check('voice: hint explains the route', (await evaluate("document.getElementById('voiceHint').textContent")).includes('Dictate to Command Bar'));
+    const btns = await evaluate(btnText);
+    check('voice: no-support leads with keyboard mic', btns[0] === 'ميكروفون الكيبورد', btns.join(' | '));
   });
 
-  // 4) الشاشة الرئيسية (standalone)
+  // 4) الشاشة الرئيسية: بيوجه لتاب سفاري، مش للشورتكت
   await withScript(SR_STUB, async () => {
+    await evaluate("window.__opened=''; window.open=function(u){ window.__opened=u; return null; };");
     await evaluate('__cmdbar.voice.forceStandalone(true)');
     await evaluate("document.getElementById('micBtn').click()");
     await sleep(400);
     check('voice: standalone skips in-page', (await evaluate('__cmdbar.voice.reason()')) === 'standalone', await evaluate('__cmdbar.voice.reason()'));
     check('voice: standalone message names the home screen', (await evaluate("document.querySelector('.vf-body').textContent")).includes('الشاشة الرئيسية'));
+    const btns = await evaluate(btnText);
+    check('voice: standalone offers Safari first', btns[0] === 'افتح في سفاري', btns.join(' | '));
+    await evaluate("(Array.from(document.querySelectorAll('.voice-fallback .vf-actions button')).find(b=>b.textContent.trim()==='افتح في سفاري')||{click:function(){}}).click()");
+    await sleep(300);
+    check('voice: Safari button opens the app URL', (await evaluate('window.__opened')) === 'https://ahmedtawfik333.github.io/command-bar/', await evaluate('window.__opened'));
     await shot('/tmp/cmdbar-voice-fallback.png');
   });
 
@@ -306,7 +329,7 @@ try {
     await evaluate("__cmdbar.state.shortcutUrl='https://www.icloud.com/shortcuts/abc123'; __cmdbar.voice.launchShortcut()");
     await sleep(200);
     check('install: no launch while not installed', (await evaluate('__cmdbar.voice.route()')) === 'not-installed', await evaluate('__cmdbar.voice.route()'));
-    await evaluate("document.querySelector('.vf-install').click()");
+    await evaluate("(Array.from(document.querySelectorAll('.voice-fallback .vf-actions button')).find(b=>b.textContent.trim()==='تثبيت الشورتكت')||{click:function(){}}).click()");
     await sleep(250);
     const href = await evaluate('__cmdbar.voice.installUrl()');
     check('install: import link built from the iCloud URL', href.indexOf('shortcuts://import-shortcut/?url=https%3A%2F%2Fwww.icloud.com%2Fshortcuts%2Fabc123') === 0, href);
@@ -314,7 +337,6 @@ try {
     check('install: link names the shortcut', href.includes('name=Dictate%20to%20Command%20Bar'), href);
     await evaluate("document.getElementById('closeShortcutSheet').click()");
     await sleep(150);
-    // بعد ما يعلّم إنه مسطّب، يبقى يشغّله
     await evaluate("__cmdbar.state.shortcutInstalled=true; __cmdbar.voice.launchShortcut()");
     await sleep(300);
     check('voice: launches once marked installed', (await evaluate('__cmdbar.voice.route()')) === 'shortcut', await evaluate('__cmdbar.voice.route()'));
