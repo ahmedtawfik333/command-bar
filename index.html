@@ -56,6 +56,7 @@
     </form>
 
     <p id="voiceHint" class="hint-line" hidden></p>
+    <p class="kbmic">أسرع طريق للصوت من غير أي إعداد: <b>ميكروفون الكيبورد</b> في الآيفون — دوسه واتكلم جوه الصندوق.</p>
     <details class="voice-help">
       <summary>إزاي الصوت بيشتغل؟</summary>
       <ol>
@@ -126,6 +127,9 @@
     <h3>الصوت</h3>
     <p class="hint">لو المتصفح مش بيدعم التسجيل جوه الصفحة، التطبيق بيشغّل Shortcut بيدوّن كلامك ويرجع يفتح التطبيق بالأمر.</p>
     <div class="field"><label for="voiceShortcut">اسم شورتكت الديكتيشن</label><input id="voiceShortcut" placeholder="Dictate to Command Bar" dir="auto"></div>
+    <div class="field"><label for="shortcutUrl">رابط تثبيت الشورتكت (iCloud)</label><input id="shortcutUrl" placeholder="https://www.icloud.com/shortcuts/…" dir="ltr"></div>
+    <p class="hint">لو عندك رابط الشورتكت من iCloud، حطه هنا — التطبيق بيعرض زرار تثبيت بدوسة واحدة. لو لسه مفيش، فيه زرار «طريقة عمل الشورتكت» بخطوات جاهزة.</p>
+    <label class="check"><input id="shortcutInstalled" type="checkbox"> الشورتكت متسطّب على الموبايل (يسمح للتطبيق يشغّله على طول)</label>
 
     <h3>Shortcuts</h3>
     <p class="hint">أسماء شورتكتس تحب تشغلها بالاسم من هنا.</p>
@@ -163,6 +167,31 @@
     <h3>التطبيقات المتاحة</h3>
     <ul id="appsList" class="apps"></ul>
     <p class="hint">لو تطبيق مش بيفتح، اللينك بتاعه ممكن يكون اتغير في نسخة iOS عندك. قولّي وأنا أعدله.</p>
+  </div>
+</div>
+
+<div id="shortcutSheet" class="sheet" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <h2>شورتكت الديكتيشن</h2>
+      <button id="closeShortcutSheet" type="button" class="icon-btn" aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <p class="hint">الشورتكت مش على الموبايل لسه. آبل ما بتقبلش ملف شورتكت إلا لو موقّع من تطبيق الاختصارات نفسه، فمفيش ملف أرفعهولك — بس عمله ٥ خطوات ومرة واحدة.</p>
+    <div id="installLinkBox" class="install-box" hidden>
+      <a id="installLink" class="run install-btn" href="#">أضف الشورتكت دلوقتي</a>
+      <p class="hint">لو الرابط من iCloud، آيفون هيسألك «إضافة الاختصار» — دوس إضافة.</p>
+    </div>
+    <ol class="steps">
+      <li>افتح تطبيق <b>الاختصارات</b> ← <b>+</b> ← سمّيه <b>Dictate to Command Bar</b>.</li>
+      <li>ضيف إجراء <b>Dictate Text</b> واختار اللغة <b>العربية</b>.</li>
+      <li>ضيف <b>URL Encode</b> على الناتج.</li>
+      <li>ضيف <b>Text</b>: <code dir="ltr">https://ahmedtawfik333.github.io/command-bar/?cmd=</code> وبعده النص المشفّر، وبعدين <b>Open URLs</b>.</li>
+      <li>جرّب: من التطبيق دوس صوت — والشورتكت هيرجع الأمر والتطبيق هينفّذه لوحده.</li>
+    </ol>
+    <p class="hint">مش عايز تعمله؟ مفيش مشكلة: ميكروفون الكيبورد في الآيفون بيدوّن جوه الصندوق على طول، ومن غير أي إعداد.</p>
+    <button id="focusMicBtn" type="button" class="ghost wide">استخدم ميكروفون الكيبورد</button>
   </div>
 </div>
 
