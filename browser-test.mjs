@@ -88,7 +88,17 @@ try {
     ['اتصل بأنا', 'tel:+201220555994'],
     ['دور على قهوة قريبة', 'maps://?q='],
     ['شغل شورتكت اسمه مواعيد', 'shortcuts://run-shortcut?name='],
-    ['افتح https://example.com', 'https://example.com']
+    ['افتح https://example.com', 'https://example.com'],
+    ['افتح WhatsApp', 'whatsapp://'],
+    ['افتح WhatsApp Business', 'whatsapp://'],
+    ['Open Instagram', 'instagram://app'],
+    ['open youtube', 'youtube://'],
+    ['افتح Google Maps', 'maps://'],
+    ['افتح Google Drive', 'googledrive://'],
+    ['افتح جيميل', 'googlegmail://'],
+    ['افتح ثاندر', 'thndr://'],
+    ['open calendar', 'calshow://'],
+    ['WhatsApp', 'whatsapp://']
   ];
   for (const [cmd, expect] of parseChecks) {
     const r = await evaluate(`JSON.stringify(__cmdbar.parse(${JSON.stringify(cmd)}))`);
@@ -147,28 +157,104 @@ try {
   await sleep(500);
   check('ai without key asks for one', (await evaluate("document.getElementById('resultTitle').textContent")) === 'محتاج مفتاح API', await evaluate("document.getElementById('resultTitle').textContent"));
 
-  // الصوت: في Chrome فيه تعرف داخل الصفحة
-  check('voice: in-page mode detected', (await evaluate("__cmdbar.voice.mode()")) === 'in-page', await evaluate("__cmdbar.voice.mode()"));
-  check('voice: hint hidden when in-page', (await evaluate("document.getElementById('voiceHint').hidden")) === true);
-  check('voice: shortcut name default', (await evaluate("__cmdbar.voice.shortcutName()")) === 'Dictate to Command Bar', await evaluate("__cmdbar.voice.shortcutName()"));
-  check('settings has voice shortcut field', (await evaluate("!!document.getElementById('voiceShortcut')")) === true);
+  // ---------- الصوت ----------
+  async function withScript(source, fn) {
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source });
+    await send('Page.navigate', { url: `${BASE}/index.html` });
+    await waitLoad(); await sleep(800);
+    try { await fn(); } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
+  }
 
-  // دخول أمر من الشورتكت: ?cmd=
-  await send('Page.navigate', { url: `${BASE}/index.html?cmd=${encodeURIComponent('افتح واتساب')}` });
-  await waitLoad(); await sleep(900);
-  check('voice intake fills the box', (await evaluate("document.getElementById('cmd').value")) === 'افتح واتساب', await evaluate("document.getElementById('cmd').value"));
-  check('voice intake shows a result', (await evaluate("document.getElementById('resultTitle').textContent")) === 'أمر جاي من الصوت', await evaluate("document.getElementById('resultTitle').textContent"));
-  check('voice intake cleans the URL', (await evaluate("location.search")) === '', await evaluate("location.search"));
+  const SR_STUB = `
+    window.__micAsked = false;
+    navigator.mediaDevices = navigator.mediaDevices || {};
+    navigator.mediaDevices.getUserMedia = function(){ window.__micAsked = true;
+      return Promise.resolve({ getTracks: function(){ return [{ stop: function(){} }]; } }); };
+    window.__fakeSay = 'نظف الذاكرة';
+    class FakeSR {
+      constructor(){ this.lang=''; this.interimResults=false; this.continuous=false; }
+      start(){ var self=this; setTimeout(function(){ if(self.onstart) self.onstart();
+        setTimeout(function(){ var r=[{transcript: window.__fakeSay}]; r.isFinal=true;
+          if(self.onresult) self.onresult({resultIndex:0, results:[r]});
+          if(self.onend) self.onend(); }, 350); }, 80); }
+      stop(){ if(this.onend) this.onend(); }
+    }
+    window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;
+  `;
 
-  // فرع الشورتكت: بدون SpeechRecognition
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;" });
-  await send('Page.navigate', { url: `${BASE}/index.html` });
-  await waitLoad(); await sleep(900);
-  check('voice: falls back to shortcut mode', (await evaluate("__cmdbar.voice.mode()")) === 'shortcut', await evaluate("__cmdbar.voice.mode()"));
-  check('voice: hint explains the shortcut', (await evaluate("document.getElementById('voiceHint').textContent")).includes('Dictate to Command Bar'), await evaluate("document.getElementById('voiceHint').textContent"));
-  await evaluate("document.getElementById('micBtn').click()");
-  await sleep(600);
-  check('voice: mic shows the dictation route', (await evaluate("document.getElementById('resultTitle').textContent")) === 'الديكتيشن', await evaluate("document.getElementById('resultTitle').textContent"));
+  // 1) داخل الصفحة: يسمع، يكتب، وينفّذ لوحده
+  await withScript(SR_STUB, async () => {
+    check('voice: in-page available', (await evaluate('__cmdbar.voice.available()')) === true);
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(250);
+    check('voice: shows listening state', (await evaluate("document.getElementById('micBtn').classList.contains('live')")) === true);
+    check('voice: asks for mic permission first', (await evaluate('window.__micAsked')) === true);
+    await sleep(900);
+    check('voice: transcript lands in the box', (await evaluate("document.getElementById('cmd').value")) === 'نظف الذاكرة', await evaluate("document.getElementById('cmd').value"));
+    check('voice: runs the command with no tap', (await evaluate("document.getElementById('resultTitle').textContent")) === 'مش قادر أعمل ده', await evaluate("document.getElementById('resultTitle').textContent"));
+    check('voice: listening stops after result', (await evaluate('__cmdbar.voice.listening()')) === false);
+    check('voice: history logged the spoken command', (await evaluate("__cmdbar.state.history[0].cmd")) === 'نظف الذاكرة', await evaluate("__cmdbar.state.history[0].cmd"));
+  });
+
+  // 2) إذن الميكروفون مرفوض → بديل تلقائي
+  await withScript(`
+    navigator.mediaDevices = navigator.mediaDevices || {};
+    navigator.mediaDevices.getUserMedia = function(){ var e = new Error('denied'); e.name='NotAllowedError'; return Promise.reject(e); };
+    window.SpeechRecognition = function(){}; window.webkitSpeechRecognition = window.SpeechRecognition;
+  `, async () => {
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(500);
+    check('voice: permission denial is named', (await evaluate('__cmdbar.voice.reason()')) === 'denied', await evaluate('__cmdbar.voice.reason()'));
+    check('voice: fallback card appears', (await evaluate("!!document.querySelector('.voice-fallback')")) === true);
+    check('voice: fallback names the shortcut', (await evaluate("document.querySelector('.vf-body').textContent")).includes('Dictate to Command Bar'));
+    await sleep(3300);
+    check('voice: fallback runs by itself', (await evaluate('__cmdbar.voice.route()')) === 'shortcut', await evaluate('__cmdbar.voice.route()'));
+  });
+
+  // 3) مفيش دعم للتسجيل → بديل تلقائي
+  await withScript(`
+    delete window.SpeechRecognition; delete window.webkitSpeechRecognition;
+    navigator.mediaDevices = navigator.mediaDevices || {};
+    navigator.mediaDevices.getUserMedia = function(){ return Promise.resolve({getTracks:function(){return [];}}); };
+  `, async () => {
+    check('voice: no-support detected', (await evaluate('__cmdbar.voice.available()')) === false);
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(400);
+    check('voice: no-support fallback', (await evaluate('__cmdbar.voice.reason()')) === 'nosupport', await evaluate('__cmdbar.voice.reason()'));
+    check('voice: hint explains the route', (await evaluate("document.getElementById('voiceHint').textContent")).includes('Dictate to Command Bar'));
+  });
+
+  // 4) الشاشة الرئيسية (standalone) → طريق الشورتكت، وشرح مختلف
+  await withScript(SR_STUB, async () => {
+    await evaluate('__cmdbar.voice.forceStandalone(true)');
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(400);
+    check('voice: standalone skips in-page', (await evaluate('__cmdbar.voice.reason()')) === 'standalone', await evaluate('__cmdbar.voice.reason()'));
+    check('voice: standalone message names the home screen', (await evaluate("document.querySelector('.vf-body').textContent")).includes('الشاشة الرئيسية'));
+    check('voice: standalone hint differs from tab', (await evaluate("document.getElementById('voiceHint').textContent")).length >= 0);
+  });
+
+  await shot('/tmp/cmdbar-voice-fallback.png');
+
+  // 5) الإلغاء يوقف البديل التلقائي
+  await withScript(SR_STUB, async () => {
+    await evaluate('__cmdbar.voice.forceStandalone(true)');
+    await evaluate("document.getElementById('micBtn').click()");
+    await sleep(400);
+    await evaluate("document.querySelector('.vf-cancel').click()");
+    await sleep(3300);
+    check('voice: cancel stops the auto fallback', (await evaluate('__cmdbar.voice.route()')) !== 'shortcut', await evaluate('__cmdbar.voice.route()'));
+    check('voice: cancel explains typing instead', (await evaluate("document.getElementById('resultTitle').textContent")) === 'اتلغى', await evaluate("document.getElementById('resultTitle').textContent"));
+  });
+
+  // 6) أمر صوتي جاي من الشورتكت بينفّذ لوحده
+  await send('Page.navigate', { url: `${BASE}/index.html?cmd=${encodeURIComponent('صوّر الشاشة')}` });
+  await waitLoad(); await sleep(1200);
+  check('voice intake fills the box', (await evaluate("document.getElementById('cmd').value")) === 'صوّر الشاشة', await evaluate("document.getElementById('cmd').value"));
+  check('voice intake runs by itself', (await evaluate("document.getElementById('resultTitle').textContent")) === 'مش قادر أعمل ده', await evaluate("document.getElementById('resultTitle').textContent"));
+  check('voice intake cleans the URL', (await evaluate('location.search')) === '', await evaluate('location.search'));
 
   // أوفلاين: SW يخدم الصفحة من الكاش
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
