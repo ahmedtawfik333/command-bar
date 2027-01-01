@@ -30,7 +30,22 @@ const cases = [
   ['شغل شورتكت اسمه مواعيد', 'shortcut', 'shortcuts://run-shortcut?name='],
   ['شغل الشورتكت', 'shortcut', 'shortcuts://run-shortcut?name='],
   ['افتح github.com', 'url', 'https://github.com'],
-  ['ابحث عن أسعار الذهب', 'search', 'https://www.google.com/search?q=']
+  ['ابحث عن أسعار الذهب', 'search', 'https://www.google.com/search?q='],
+  // أسماء لاتينية للتطبيقات (الباج اللي جاله على الموبايل)
+  ['افتح WhatsApp', 'app', 'whatsapp://'],
+  ['افتح WhatsApp Business', 'app', 'whatsapp://'],
+  ['Open Instagram', 'app', 'instagram://app'],
+  ['open insta', 'app', 'instagram://app'],
+  ['open fb', 'app', 'fb://'],
+  ['open youtube', 'app', 'youtube://'],
+  ['افتح Google Maps', 'app', 'maps://'],
+  ['افتح Google Drive', 'app', 'googledrive://'],
+  ['افتح جيميل', 'app', 'googlegmail://'],
+  ['افتح ثاندر', 'app', 'thndr://'],
+  ['open calendar', 'app', 'calshow://'],
+  ['WhatsApp', 'app', 'whatsapp://'],
+  ['عايز افتح واتساب', 'app', 'whatsapp://'],
+  ['Please open WhatsApp', 'app', 'whatsapp://']
 ];
 
 let pass = 0, fail = 0;
@@ -70,7 +85,7 @@ try {
 } catch (e) { fail++; console.log('FAIL camera', e.message, JSON.stringify(cam)); }
 
 // أمر غير معروف: مفيش نجاح وهمي
-for (const t of ['اقلب الشاشة', 'افتح تطبيق مش موجود', 'نظف الذاكرة', 'صوّر الشاشة']) {
+for (const t of ['اقلب الشاشة', 'افتح تطبيق مش موجود', 'نظف الذاكرة', 'صوّر الشاشة', 'خد صورة', 'صوّر']) {
   const r = P.parse(t, ctx);
   try {
     assert.notStrictEqual(r.kind, 'ok', `unknown "${t}" must not be ok`);
