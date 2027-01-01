@@ -12,6 +12,7 @@
       serviceShortcuts: { mailRead: 'Mail Inbox', mailSend: 'Mail Send', calendarAdd: 'Calendar Add', driveSave: 'Drive Save' },
       voiceShortcut: 'Dictate to Command Bar',
       shortcutUrl: '', shortcutInstalled: false,
+      accurateVoice: true, transcribeModel: 'gemini-3.1-flash-lite',
       aiKey: '', aiEndpoint: 'https://api.openai.com/v1/chat/completions', aiModel: 'gpt-4o-mini'
     };
   }
@@ -30,6 +31,8 @@
         voiceShortcut: typeof s.voiceShortcut === 'string' && s.voiceShortcut ? s.voiceShortcut : d.voiceShortcut,
         shortcutUrl: typeof s.shortcutUrl === 'string' ? s.shortcutUrl : '',
         shortcutInstalled: s.shortcutInstalled === true,
+        accurateVoice: s.accurateVoice !== false,
+        transcribeModel: s.transcribeModel || 'gemini-3.1-flash-lite',
         aiKey: typeof s.aiKey === 'string' ? s.aiKey : '',
         aiEndpoint: s.aiEndpoint || d.aiEndpoint,
         aiModel: s.aiModel || d.aiModel
@@ -425,10 +428,125 @@
     }, 9000);
   }
 
+  /* ---------- الصوت الدقيق: تسجيل + تفريغ عند Gemini ---------- */
+  var recorder = null, chunks = [], recTimer2 = null, recording = false;
+
+  var TRANSCRIBE_PROMPT = 'فرّغ التسجيل ده حرفيًا وباللهجة المصرية العامية زي ما اتقال بالظبط، من غير تصحيح ولا تلخيص ولا ترجمة ولا إضافة. اكتب نص الكلام بس، من غير أي شرح أو علامات أو تعليقات.';
+
+  function pickMime() {
+    if (!window.MediaRecorder) return '';
+    var cands = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm'];
+    for (var i = 0; i < cands.length; i++) {
+      try { if (!MediaRecorder.isTypeSupported || MediaRecorder.isTypeSupported(cands[i])) return cands[i]; } catch (e) {}
+    }
+    return '';
+  }
+
+  function accurateAvailable() {
+    return !!(state.aiKey && state.accurateVoice && window.MediaRecorder &&
+      navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
+
+  function setRecording(on) {
+    recording = !!on;
+    micBtn.classList.toggle('rec', !!on);
+    setMicLive(!!on);
+    if (on) { micLabel.textContent = 'بسجل…'; voiceHint.classList.add('recording'); }
+    else { micLabel.textContent = 'صوت'; voiceHint.classList.remove('recording'); }
+  }
+
+  function stopAccurate() {
+    if (recTimer2) { clearInterval(recTimer2); recTimer2 = null; }
+    try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (e) {}
+  }
+
+  function startAccurate() {
+    var mime = pickMime();
+    setRecording(true);
+    status('بسجل… دوس تاني لما تخلص (وبيسجل 15 ثانية كحد أقصى)');
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      chunks = [];
+      try { recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+      catch (e) { recorder = new MediaRecorder(stream); }
+      var usedMime = recorder.mimeType || mime || 'audio/mp4';
+      recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      recorder.onstop = function () {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        setRecording(false);
+        var blob = new Blob(chunks, { type: usedMime });
+        if (!blob.size) { fail('no-speech'); return; }
+        transcribe(blob);
+      };
+      recorder.start();
+      var left = 15;
+      recTimer2 = setInterval(function () {
+        left -= 1;
+        if (left <= 0) { stopAccurate(); return; }
+        status('بسجل… فاضل ' + left + ' ثانية');
+      }, 1000);
+    }).catch(function (err) {
+      setRecording(false);
+      var n = err && err.name ? err.name : '';
+      fail(n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : 'capture');
+    });
+  }
+
+  function b64(blob) {
+    return new Promise(function (res, rej) {
+      var fr = new FileReader();
+      fr.onload = function () { res(String(fr.result).split(',')[1] || ''); };
+      fr.onerror = rej;
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function transcribe(blob) {
+    showResult({ kind: 'ok', label: 'بيفرّغ الصوت…', detail: 'بيبعت التسجيل لـ Gemini ويرجع النص.' });
+    b64(blob).then(function (data) {
+      var model = state.transcribeModel || 'gemini-3.1-flash-lite';
+      function call(m) {
+        var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent?key=' + encodeURIComponent(state.aiKey);
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: TRANSCRIBE_PROMPT }, { inline_data: { mime_type: blob.type || 'audio/mp4', data: data } }] }],
+            generationConfig: { temperature: 0, maxOutputTokens: 300 }
+          })
+        }).then(function (r) {
+          return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; },
+                                 function () { return { ok: r.ok, status: r.status, j: null }; });
+        });
+      }
+      return call(model).then(function (first) {
+        if (first.ok || (first.status !== 404 && first.status !== 503) || model === 'gemini-4-hydrogen') return first;
+        return call('gemini-4-hydrogen');
+      });
+    }).then(function (o) {
+      if (!o.ok) {
+        showResult({ kind: 'warn', label: 'التفريغ ما اشتغلش', detail: aiErrorText(o.status, o.j) + '\n\nممكن تجرب التعرف العادي من المتصفح أو ميكروفون الكيبورد.' });
+        return;
+      }
+      var parts = (o.j && o.j.candidates && o.j.candidates[0] && o.j.candidates[0].content && o.j.candidates[0].content.parts) || [];
+      var text = parts.map(function (p) { return p.text || ''; }).join(' ').replace(/\s+/g, ' ').trim().replace(/^["'«»]+|["'«»]+$/g, '');
+      if (!text) {
+        showResult({ kind: 'warn', label: 'مفيش كلام في التسجيل', detail: 'ماسمعتش كلام واضح. جرّب تاني واتكلم قريب من الميكروفون.' });
+        return;
+      }
+      input.value = text;
+      status('');
+      run(text);
+    }).catch(function (err) {
+      showResult({ kind: 'warn', label: 'مش قادر أبعت التسجيل',
+        detail: 'غالبًا مفيش نت أو الطلب اتمنع. ' + (err && err.message ? err.message : '') });
+    });
+  }
+
   function startVoice() {
     lastRoute = '';
     lastReason = '';
     if (isStandalone()) { lastRoute = 'standalone'; return fail('standalone'); }
+    if (accurateAvailable()) { lastRoute = 'accurate'; return startAccurate(); }
     if (!SR) { lastRoute = 'nosupport'; return fail('nosupport'); }
     // مهم: نبدأ التسجيل جوه نفس الدوسة (من غير await) عشان سفاري يعتبره إذن من المستخدم
     setMicLive(true);
@@ -477,6 +595,7 @@
   });
 
   function onMic() {
+    if (recording) { stopAccurate(); return; }
     if (listening) { stopRec(); status('اتوقف التسجيل. اكتب أو جرّب تاني.'); return; }
     startVoice();
   }
@@ -489,6 +608,11 @@
     if (isStandalone()) {
       voiceHint.hidden = false;
       voiceHint.innerHTML = 'التطبيق مفتوح من الشاشة الرئيسية، والميكروفون جوه الصفحة مش مضمون هنا. لو عايز الصوت: افتح اللينك في تاب سفاري، أو استخدم <b>ميكروفون الكيبورد</b>.';
+      return;
+    }
+    if (accurateAvailable()) {
+      voiceHint.hidden = false;
+      voiceHint.innerHTML = 'زر <b>صوت</b> بيسجّل كلامك ويبعته لـ Gemini يفرّغه بالمصري زي ما اتكلمت — أدق من ديكتيشن آبل. دوس تاني لما تخلص.';
       return;
     }
     if (!SR) {
@@ -611,6 +735,10 @@
       el.addEventListener('input', function () { state.serviceShortcuts[f[1]] = el.value.trim(); save(); });
     });
     $('voiceShortcut').value = state.voiceShortcut;
+    $('accurateVoice').checked = state.accurateVoice !== false;
+    $('accurateVoice').addEventListener('change', function () { state.accurateVoice = $('accurateVoice').checked; save(); });
+    $('transcribeModel').value = state.transcribeModel;
+    $('transcribeModel').addEventListener('input', function () { state.transcribeModel = $('transcribeModel').value.trim() || 'gemini-3.1-flash-lite'; save(); });
     $('shortcutUrl').value = state.shortcutUrl;
     $('shortcutUrl').addEventListener('input', function () { state.shortcutUrl = $('shortcutUrl').value.trim(); save(); });
     $('shortcutInstalled').checked = state.shortcutInstalled === true;
@@ -673,6 +801,9 @@
       launchShortcut: runVoiceShortcut,
       installUrl: function () { return $('installLink') ? $('installLink').getAttribute('href') : ''; },
       sheetOpen: function () { return !$('shortcutSheet').hidden; },
+      recording: function () { return recording; },
+      accurateAvailable: accurateAvailable,
+      stop: function () { stopAccurate(); },
       start: function () { onMic(); }
     }
   };
