@@ -297,22 +297,42 @@
     unknown: 'حصل خطأ في التسجيل.'
   };
 
+  var APP_URL = 'https://ahmedtawfik333.github.io/command-bar/';
+
   function voiceCard(opts) {
     showResult({ kind: 'warn', label: opts.title || 'الصوت محتاج خطوة', detail: '' });
     result.querySelector('.result-actions').innerHTML = '';
     var card = document.createElement('div');
     card.className = 'voice-fallback';
-    card.innerHTML = '<div class="vf-title"></div><div class="vf-body"></div>' +
-      '<div class="vf-actions"><button type="button" class="run vf-kb">ميكروفون الكيبورد</button>' +
-      '<button type="button" class="ghost vf-install">تثبيت الشورتكت</button></div>' +
-      '<div class="vf-note">مفيش حاجة هتشتغل لوحدها من غير موافقتك.</div>';
+    card.innerHTML = '<div class="vf-title"></div><div class="vf-body"></div><div class="vf-actions"></div><div class="vf-note"></div>';
     card.querySelector('.vf-title').textContent = opts.title || 'الصوت محتاج خطوة';
     card.querySelector('.vf-body').textContent = opts.body || '';
-    card.querySelector('.vf-kb').addEventListener('click', focusKeyboardMic);
-    card.querySelector('.vf-install').addEventListener('click', openShortcutSheet);
+    var actions = card.querySelector('.vf-actions');
+    (opts.actions || []).forEach(function (a, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = i === 0 ? 'run' : 'ghost';
+      b.textContent = a.label;
+      b.addEventListener('click', a.run);
+      actions.appendChild(b);
+    });
+    var note = card.querySelector('.vf-note');
+    if (opts.note) note.textContent = opts.note; else note.remove();
     result.appendChild(card);
     return card;
   }
+
+  function retryVoice() { startVoice(); }
+
+  function openInSafari() {
+    showResult({ kind: 'ok', label: 'بيفتح في سفاري', detail: 'الميكروفون جوه الصفحة بيشتغل في تاب سفاري عادي. لو التطبيق مثبّت على الشاشة الرئيسية، افتحه من سفاري الأول وبعدها «إضافة إلى الشاشة الرئيسية» هتفضل موجودة.' });
+    try { window.open(APP_URL, '_blank'); } catch (e) { try { window.location.href = APP_URL; } catch (e2) {} }
+  }
+
+  var SHORTCUT_BTN = { label: 'تثبيت الشورتكت', run: function () { openShortcutSheet(); } };
+  var KB_BTN = { label: 'ميكروفون الكيبورد', run: function () { focusKeyboardMic(); } };
+  var RETRY_BTN = { label: 'جرّب تاني', run: function () { retryVoice(); } };
+  var SAFARI_BTN = { label: 'افتح في سفاري', run: function () { openInSafari(); } };
 
   function focusKeyboardMic() {
     showResult({
@@ -340,9 +360,28 @@
     status('');
     var why = REASONS[reason] || REASONS.unknown;
     var name = state.voiceShortcut || 'Dictate to Command Bar';
+    var tail = '\n\nلو حبيت الصوت من زر «صوت» نفسه: محتاج Shortcut اسمه «' + name + '» — التطبيق فيه خطوات عمله في دوسة واحدة.';
+
+    if (reason === 'standalone') {
+      voiceCard({
+        title: 'الميكروفون جوه التطبيق المثبّت',
+        body: why + '\n\nالحل: افتح نفس اللينك في تاب سفاري — هناك الميكروفون بيشتغل عادي. التطبيق اللي على الشاشة الرئيسية بيفضل زي ما هو.' + tail,
+        actions: [SAFARI_BTN, KB_BTN, SHORTCUT_BTN]
+      });
+      return;
+    }
+    if (reason === 'nosupport') {
+      voiceCard({
+        title: 'المتصفح مش بيدعم التسجيل',
+        body: why + '\n\nأسرع بديل: ميكروفون الكيبورد — مش محتاج أي حاجة.' + tail,
+        actions: [KB_BTN, SHORTCUT_BTN]
+      });
+      return;
+    }
     voiceCard({
-      title: 'الصوت جوه الصفحة مش شغال',
-      body: why + '\n\nعشان الصوت يشتغل من زر «صوت» محتاج Shortcut اسمه «' + name + '» — وده مش متسطّب على الموبايل دلوقتي.\n\nأسهل بديل: ميكروفون الكيبورد، مش محتاج أي حاجة ولا إعداد.'
+      title: 'الصوت جوه الصفحة ما اشتغلش',
+      body: why + '\n\nممكن يكون إذن الميكروفون اتقفل للسايت: سفاري ← «aA» ← إعدادات الموقع ← الميكروفون ← اسمح. وبعدها دوس «جرّب تاني».\nولو لسه، ميكروفون الكيبورد شغال على طول.' + tail,
+      actions: [RETRY_BTN, KB_BTN, SHORTCUT_BTN]
     });
   }
 
@@ -369,7 +408,7 @@
       errored = true;
       var code = (e && e.error) ? e.error : 'unknown';
       if (code === 'aborted') { setMicLive(false); return; }
-      fail(code === 'not-allowed' ? 'denied' : code);
+      fail(code === 'not-allowed' || code === 'service-not-allowed' ? (code === 'not-allowed' ? 'denied' : 'service-not-allowed') : code);
     };
 
     rec.onend = function () {
@@ -388,18 +427,14 @@
 
   function startVoice() {
     lastRoute = '';
+    lastReason = '';
     if (isStandalone()) { lastRoute = 'standalone'; return fail('standalone'); }
     if (!SR) { lastRoute = 'nosupport'; return fail('nosupport'); }
+    // مهم: نبدأ التسجيل جوه نفس الدوسة (من غير await) عشان سفاري يعتبره إذن من المستخدم
     setMicLive(true);
     status('بفتح الميكروفون…');
-    requestMic().then(function () {
-      lastRoute = 'in-page';
-      startSR();
-    }).catch(function (err) {
-      var n = err && err.name ? err.name : '';
-      lastRoute = 'denied';
-      fail(n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : 'capture');
-    });
+    lastRoute = 'in-page';
+    startSR();
   }
 
   var launchedAt = 0;
@@ -410,7 +445,8 @@
       lastRoute = 'not-installed';
       voiceCard({
         title: 'الشورتكت مش على الموبايل',
-        body: '«' + name + '» مش متسطّب على الآيفون، فمش هينفع التطبيق يشغّله (iOS بيرد «The file doesn\'t exist»).\n\nقدامك طريقين: تثبيت الشورتكت مرة واحدة، أو ميكروفون الكيبورد اللي بيشتغل على طول من غير أي إعداد.'
+        body: '«' + name + '» مش متسطّب على الآيفون، فمش هينفع التطبيق يشغّله (iOS بيرد «The file doesn\'t exist»).\n\nقدامك طريقين: تثبيت الشورتكت مرة واحدة، أو ميكروفون الكيبورد اللي بيشتغل على طول من غير أي إعداد.',
+        actions: [KB_BTN, SHORTCUT_BTN]
       });
       return;
     }
@@ -452,7 +488,7 @@
     micBtn.setAttribute('aria-label', 'أمر بالصوت');
     if (isStandalone()) {
       voiceHint.hidden = false;
-      voiceHint.innerHTML = 'التطبيق مفتوح من الشاشة الرئيسية، وصلاحية الميكروفون جوه الصفحة مش مضمونة على iOS — فزر <b>صوت</b> بيشغّل Shortcut <b>' + name + '</b> وبينفّذ الأمر لوحده.';
+      voiceHint.innerHTML = 'التطبيق مفتوح من الشاشة الرئيسية، والميكروفون جوه الصفحة مش مضمون هنا. لو عايز الصوت: افتح اللينك في تاب سفاري، أو استخدم <b>ميكروفون الكيبورد</b>.';
       return;
     }
     if (!SR) {
